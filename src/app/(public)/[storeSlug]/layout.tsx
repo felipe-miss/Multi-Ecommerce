@@ -16,7 +16,7 @@ async function getStore(slug: string) {
         primaryColor: true,
         cashOnDeliveryEnabled: true,
         transferEnabled: true,
-        stripeOnboarded: true,
+        stripeOnboarded: true, stripePaymentsEnabled: true,
       },
     })
 }
@@ -56,7 +56,7 @@ export default async function StoreLayout({
               <span className="text-sm font-semibold group-hover:text-primary transition-colors">{store.name}</span>
             </Link>
 
-            {store.stripeOnboarded && (
+            {store.stripeOnboarded && store.stripePaymentsEnabled && (
               <Badge variant="outline" className="text-xs h-6 rounded-full">
                 {PAYMENT_METHOD_LABELS.STRIPE}
               </Badge>

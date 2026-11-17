@@ -16,6 +16,7 @@ import { Separator } from "@/components/ui/separator"
 import { ToggleStatusButton } from "@/components/admin/action-buttons"
 import { buildTransferReference, TRANSFER_REFERENCE_LIMIT } from "@/lib/transfer-details"
 import { StoreVerificationCard } from "@/components/dashboard/store-verification-card"
+import { StripeStoreSettings } from "@/components/dashboard/stripe-store-settings"
 
 const schema = z
   .object({
@@ -63,6 +64,10 @@ type Props = {
   isOwner: boolean
   canManageVisibility: boolean
   stripeOnboarded: boolean
+  stripePaymentsEnabled: boolean
+  stripeConnected: boolean
+  stripeSettlementMode: string
+  commissionRate: number
   cashOnDeliveryEnabled: boolean
 }
 
@@ -82,11 +87,14 @@ export function StoreSettingsForm({
   isOwner,
   canManageVisibility,
   stripeOnboarded,
+  stripePaymentsEnabled,
+  stripeConnected,
+  stripeSettlementMode,
+  commissionRate,
   cashOnDeliveryEnabled: initialCashOnDeliveryEnabled,
 }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
-  const [connectingStripe, setConnectingStripe] = useState(false)
   const [visibilityLoading, setVisibilityLoading] = useState(false)
   const [cashOnDeliveryLoading, setCashOnDeliveryLoading] = useState(false)
   const [cashOnDeliveryEnabled, setCashOnDeliveryEnabled] = useState(initialCashOnDeliveryEnabled)
@@ -156,18 +164,6 @@ export function StoreSettingsForm({
     }
     toast.success("Cambios guardados")
     router.refresh()
-  }
-
-  async function startStripeOnboarding() {
-    setConnectingStripe(true)
-    const res = await fetch(`/api/stores/${storeSlug}/stripe/onboarding`, { method: "POST" })
-    const data = await res.json().catch(() => ({}))
-    setConnectingStripe(false)
-    if (!res.ok || !data.url) {
-      toast.error(data.message ?? "No se pudo iniciar Stripe Connect")
-      return
-    }
-    window.location.assign(data.url)
   }
 
   async function updateVisibility(nextIsActive: boolean) {
@@ -291,24 +287,7 @@ export function StoreSettingsForm({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Cobros con Stripe</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                {stripeOnboarded ? "Tu cuenta puede recibir pagos." : "Conecta tu cuenta para recibir pagos en MXN."}
-              </p>
-              <Button
-                type="button"
-                variant={stripeOnboarded ? "outline" : "default"}
-                disabled={!isOwner || connectingStripe}
-                onClick={startStripeOnboarding}
-              >
-                {connectingStripe ? "Abriendo Stripe..." : stripeOnboarded ? "Actualizar Stripe Connect" : "Conectar Stripe"}
-              </Button>
-            </CardContent>
-          </Card>
+          <StripeStoreSettings storeSlug={storeSlug} isOwner={isOwner} enabled={stripePaymentsEnabled} connected={stripeConnected} onboarded={stripeOnboarded} mode={stripeSettlementMode} commissionRate={commissionRate} />
 
           <Card>
             <CardHeader>

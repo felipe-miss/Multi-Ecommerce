@@ -17,6 +17,7 @@ const navItems: SidebarItem[] = [
   { href: "/admin/prospects", label: "Prospectos", iconKey: "Tag" },
   { href: "/admin/users", label: "Usuarios", iconKey: "Users" },
   { href: "/admin/sellers", label: "Vendedores", iconKey: "Store" },
+  { href: "/admin/settlements", label: "Liquidaciones", iconKey: "CreditCard" },
   { href: "/admin/drivers", label: "Repartidores", iconKey: "Truck" },
   { href: "/admin/orders", label: "Pedidos", iconKey: "ShoppingBag" },
   { href: "/admin/products", label: "Productos", iconKey: "Package" },

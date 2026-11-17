@@ -1,8 +1,10 @@
 import Link from "next/link"
 import Image from "next/image"
-import { notFound } from "next/navigation"
 import { CheckCircle2, Package } from "lucide-react"
+import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
+import { isPlatformAdminSession } from "@/lib/admin-permissions"
+import { verifyOrderAccessToken } from "@/lib/order-access"
 import { formatPrice } from "@/lib/utils"
 import { OrderStatusBadge } from "@/components/shared/order-status-badge"
 import { Badge } from "@/components/ui/badge"
@@ -15,10 +17,61 @@ import { buildTransferReference } from "@/lib/transfer-details"
 import { OrderHashRedirect } from "@/components/orders/order-hash-redirect"
 import { DELIVERY_STATUS_LABELS, formatDeliveryMethodLabel, buildGoogleMapsSearchUrl } from "@/lib/delivery"
 
-type SearchParams = { id?: string }
+type SearchParams = { id?: string; t?: string }
+
+const PAYMENT_STATUS_COPY: Record<string, string> = {
+  PENDING: "Pago pendiente",
+  SUCCEEDED: "Pago recibido",
+  FAILED: "El pago no se completó",
+  REFUNDED: "Pago reembolsado",
+}
 
 function normalizeOrderLookupId(value: string) {
   return value.trim().replace(/^#/, "")
+}
+
+// Same response for "does not exist" and "not yours", so order ids cannot be probed.
+function OrderLookupHelp({ denied }: { denied?: boolean }) {
+  return (
+    <div className="container mx-auto px-4 py-16 max-w-2xl">
+      <OrderHashRedirect />
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CheckCircle2 className="h-5 w-5 text-primary" />
+            Consulta tu pedido
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            {denied
+              ? "No pudimos abrir este pedido con este enlace. Usa el enlace completo de tu correo de confirmación o inicia sesión con la cuenta con la que compraste."
+              : "Abre el enlace que recibiste por correo para ver el estado y detalle de tu pedido."}
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {denied && (
+              <Button asChild variant="outline">
+                <Link href="/login?callbackUrl=/account/orders">Iniciar sesión</Link>
+              </Button>
+            )}
+            <Button asChild>
+              <Link href="/search">Seguir comprando</Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+async function canViewOrder(order: { id: string; storeId: string; customerId: string | null }, token: string | undefined) {
+  if (verifyOrderAccessToken(order.id, token)) return true
+  const session = await auth()
+  const userId = session?.user?.id
+  if (!userId) return false
+  if (order.customerId === userId || isPlatformAdminSession(session)) return true
+  const member = await db.storeMember.findFirst({ where: { storeId: order.storeId, userId }, select: { id: true } })
+  return Boolean(member)
 }
 
 export default async function PublicOrderPage({
@@ -26,42 +79,13 @@ export default async function PublicOrderPage({
 }: {
   searchParams: Promise<SearchParams>
 }) {
-  const { id } = await searchParams
+  const { id, t: token } = await searchParams
   const lookupId = id ? normalizeOrderLookupId(id) : ""
 
-  if (!lookupId) {
-    return (
-      <div className="container mx-auto px-4 py-16 max-w-2xl">
-        <OrderHashRedirect />
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-primary" />
-              Consulta tu pedido
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Abre el enlace que recibiste por correo para ver el estado y detalle de tu pedido.
-            </p>
-            <Button asChild>
-              <Link href="/search">Seguir comprando</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
-  }
+  if (!lookupId) return <OrderLookupHelp />
 
   const order = await db.order.findFirst({
-    where: {
-      deletedAt: null,
-      OR: [
-        { id: lookupId },
-        { id: { endsWith: lookupId.toLowerCase() } },
-        { id: { endsWith: lookupId.toUpperCase() } },
-      ],
-    },
+    where: { id: lookupId, deletedAt: null },
     include: {
       store: {
         select: {
@@ -106,7 +130,7 @@ export default async function PublicOrderPage({
     },
   })
 
-  if (!order) notFound()
+  if (!order || !(await canViewOrder(order, token))) return <OrderLookupHelp denied />
 
   const customerInfo = order.customerInfo as {
     fullName?: string
@@ -166,7 +190,6 @@ export default async function PublicOrderPage({
                 {order.status === "REFUNDED" && "Tu pago fue reembolsado."}
               </p>
               {order.paidAt && <p className="text-xs text-muted-foreground">Pagado el {new Date(order.paidAt).toLocaleString("es-MX")}</p>}
-              {order.payment?.status && <p className="text-xs text-muted-foreground">Pago: {order.payment.status}</p>}
             </CardContent>
           </Card>
 
@@ -213,10 +236,10 @@ export default async function PublicOrderPage({
                     <span>- {formatPrice(order.discountAmount)}</span>
                   </div>
                 )}
-                {order.platformFee > 0 && (
+                {order.shippingFee > 0 && (
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Comision plataforma</span>
-                    <span>{formatPrice(order.platformFee)}</span>
+                    <span>Envío</span>
+                    <span>{formatPrice(order.shippingFee)}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-semibold text-base pt-1 border-t">
@@ -261,9 +284,8 @@ export default async function PublicOrderPage({
               <CardTitle className="text-base">Pago</CardTitle>
             </CardHeader>
             <CardContent className="space-y-1 text-sm">
-              {order.payment?.status && <p className="text-muted-foreground">Estado: {order.payment.status}</p>}
-              {order.payment?.stripePaymentIntentId && <p className="truncate font-mono text-xs text-muted-foreground">{order.payment.stripePaymentIntentId}</p>}
-              {order.payment?.stripeRefundId && <p className="truncate font-mono text-xs text-muted-foreground">{order.payment.stripeRefundId}</p>}
+              <p className="text-muted-foreground">{paymentLabel}</p>
+              {order.payment?.status && PAYMENT_STATUS_COPY[order.payment.status] && <p className="text-muted-foreground">{PAYMENT_STATUS_COPY[order.payment.status]}</p>}
               {order.transferCode && <p className="font-mono text-xs text-muted-foreground">Código: {order.transferCode}</p>}
             </CardContent>
           </Card>
@@ -310,7 +332,7 @@ export default async function PublicOrderPage({
             </Card>
           )}
 
-          {(order.store.transferAccountName || order.store.transferAccountNumber || order.store.transferBank || transferReference) && (
+          {order.paymentMethod === "TRANSFER" && (order.store.transferAccountName ||order.store.transferAccountNumber || order.store.transferBank || transferReference) && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Transferencia</CardTitle>

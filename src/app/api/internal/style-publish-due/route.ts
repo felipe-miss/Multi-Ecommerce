@@ -1,3 +1,4 @@
+import { isAuthorizedCron } from "@/lib/cron-auth"
 import { NextResponse } from "next/server"
 import {
   publishGeneratedSocialPromotion,
@@ -8,9 +9,7 @@ import {
 import type { SocialChannel } from "@/lib/social-marketing"
 
 async function publish(req: Request) {
-  const expected = process.env.CRON_SECRET
-  const authorization = req.headers.get("authorization")
-  if (!expected || authorization !== `Bearer ${expected}`) {
+  if (!isAuthorizedCron(req.headers.get("authorization"))) {
     return NextResponse.json({ message: "No autorizado" }, { status: 401 })
   }
 

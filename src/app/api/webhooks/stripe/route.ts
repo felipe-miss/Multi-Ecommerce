@@ -13,6 +13,8 @@ import { getCurrentPeriodEnd } from "@/lib/billing-rules"
 import { toMinorUnits } from "@/lib/money"
 import { accumulateVariantQuantities, getVariantQuantityLimit, isValidVariantSelection, normalizeVariantOptions, productVariantIdentity } from "@/lib/product-variants"
 import { createLogger, serializeError } from "@/lib/observability"
+import { changeVariantStock } from "@/lib/variant-stock"
+import { constructWithAnySecret, stripeWebhookSecrets } from "@/lib/stripe-webhook-secrets"
 
 const logger = createLogger("stripe-webhook")
 
@@ -118,6 +120,7 @@ async function recordLegacyPaidCheckout(session: Stripe.Checkout.Session) {
           data: { stock: { decrement: item.quantity } },
         })
         if (changed.count !== 1) throw new Error("Stock insuficiente al confirmar el pago")
+        if (!(await changeVariantStock(tx, item.productId, item.variantSelection ?? [], -item.quantity))) throw new Error("Stock insuficiente al confirmar el pago")
       }
 
       await tx.order.create({
@@ -373,12 +376,13 @@ async function claimWebhookEvent(event: Stripe.Event) {
 
 export async function POST(req: Request) {
   const signature = req.headers.get("stripe-signature")
-  const secret = process.env.STRIPE_MODE === "test" ? process.env.STRIPE_TEST_WEBHOOK_SECRET : process.env.STRIPE_WEBHOOK_SECRET
-  if (!signature || !secret) return NextResponse.json({ error: "Webhook no configurado" }, { status: 400 })
+  const secrets = stripeWebhookSecrets()
+  if (!signature || !secrets.length) return NextResponse.json({ error: "Webhook no configurado" }, { status: 400 })
 
   let event: Stripe.Event
   try {
-    event = stripe.webhooks.constructEvent(await req.text(), signature, secret)
+    const payload = await req.text()
+    event = constructWithAnySecret(secrets, (secret) => stripe.webhooks.constructEvent(payload, signature, secret))
   } catch {
     return NextResponse.json({ error: "Webhook inválido" }, { status: 400 })
   }
@@ -420,6 +424,34 @@ export async function POST(req: Request) {
           where: { stripeAccountId: account.id },
           data: { stripeOnboarded: account.details_submitted && account.charges_enabled && account.payouts_enabled },
         })
+        break
+      }
+      case "payout.created":
+      case "payout.updated":
+      case "payout.paid":
+      case "payout.failed":
+      case "payout.canceled": {
+        const payout = event.data.object as Stripe.Payout
+        const recordId = payout.metadata?.sellerPayoutId
+        // A failed payout can be retried the same Friday; late events of an older attempt must not overwrite it.
+        const attempt = Number(payout.metadata?.sellerPayoutAttempt ?? 1)
+        if (event.account && recordId && Number.isInteger(attempt) && attempt > 0) {
+          const current = await stripe.payouts.retrieve(payout.id, {}, { stripeAccount: event.account })
+          await db.stripeSellerPayout.updateMany({
+          where: { id: recordId, attempt, stripeAccountId: event.account, testMode: !event.livemode, OR: [{ stripePayoutId: null }, { stripePayoutId: payout.id }] },
+          data: { stripePayoutId: payout.id, status: current.status },
+        })
+        }
+        break
+      }
+      case "account.application.deauthorized": {
+        if (event.account) {
+          // OWN: the seller revoked access to their account. Free the store so they can connect another
+          // account themselves. Past payments keep their PaymentIntent ids, so refunds still work.
+          await db.store.updateMany({ where: { stripeAccountId: event.account, stripeSettlementMode: "OWN" }, data: { stripeAccountId: null, stripeOnboarded: false, stripeSettlementMode: "LEGACY" } })
+          // MANAGED/LEGACY accounts belong to the platform: just block card payments until reviewed.
+          await db.store.updateMany({ where: { stripeAccountId: event.account }, data: { stripeOnboarded: false } })
+        }
         break
       }
     }

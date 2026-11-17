@@ -3,11 +3,15 @@ import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { stripe } from "@/lib/stripe"
 import { completeFullRefund } from "@/lib/payment-lifecycle"
+import { refundTransferOptions } from "@/lib/stripe-refund-policy"
+import { stripeActionLimited } from "@/lib/stripe-connect"
 
 export async function POST(_req: NextRequest, { params }: RouteContext<"/api/stores/[storeSlug]/orders/[orderId]/refund">) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ message: "No autorizado" }, { status: 401 })
+  const limited = stripeActionLimited("refund", userId, 20)
+  if (limited) return limited
 
   const { storeSlug, orderId } = await params
   const membership = await db.storeMember.findFirst({
@@ -26,10 +30,12 @@ export async function POST(_req: NextRequest, { params }: RouteContext<"/api/sto
     return NextResponse.json({ message: "El pago no puede reembolsarse" }, { status: 409 })
   }
 
+  // reverse_transfer / refund_application_fee only exist on destination charges.
+  // TEST and LEGACY platform charges have no transfer and Stripe rejects those flags.
+  const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId)
   const refund = await stripe.refunds.create({
     payment_intent: payment.stripePaymentIntentId,
-    reverse_transfer: true,
-    refund_application_fee: true,
+    ...refundTransferOptions(intent),
     metadata: { orderId, paymentId: payment.id },
   }, { idempotencyKey: `order-refund:${payment.id}` })
 

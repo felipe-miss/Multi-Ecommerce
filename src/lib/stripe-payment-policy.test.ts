@@ -14,6 +14,13 @@ test("only explicitly misconfigured TEST blocks the existing payment routes", ()
   assert.equal(stripeTestMisconfigured({ STRIPE_MODE: "test" }), true)
   assert.equal(stripeTestMisconfigured({ STRIPE_MODE: "test", STRIPE_TEST_SECRET_KEY: "sk_test_fixture" }), false)
 })
+
+test("new connected TEST flows require actual onboarding and respect seller opt-out",()=>{
+  const env={STRIPE_MODE:'test',STRIPE_TEST_SECRET_KEY:'sk_test_fixture'}
+  assert.equal(stripePaymentAvailability(false,env,true,'MANAGED').stripeOnboarded,false)
+  assert.equal(stripePaymentAvailability(true,env,false,'OWN').stripeOnboarded,false)
+  assert.equal(stripePaymentAvailability(true,env,true,'OWN').stripeOnboarded,true)
+})
 test("real subscriptions retain registered Stripe prices; sandbox uses isolated inline prices", () => {
   const plan = { stripePriceId: "price_live_fixture", priceMonthly: 50, name: "Starter" }
   assert.deepEqual(subscriptionLineItem(plan, false), { price: "price_live_fixture", quantity: 1 })

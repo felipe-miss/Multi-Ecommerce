@@ -20,6 +20,8 @@ export async function GET(req: Request) {
       isActive: true,
       deletedAt: true,
       stripeOnboarded: true,
+      stripePaymentsEnabled: true,
+      stripeSettlementMode: true,
       cashOnDeliveryEnabled: true,
       transferEnabled: true,
     },
@@ -29,7 +31,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ message: "Tienda no encontrada" }, { status: 404 })
   }
 
-  return NextResponse.json({ ...store, ...stripePaymentAvailability(store.stripeOnboarded) })
+  return NextResponse.json({ ...store, ...stripePaymentAvailability(store.stripeOnboarded, process.env, store.stripePaymentsEnabled, store.stripeSettlementMode) })
 }
 
 export async function POST(req: Request) {

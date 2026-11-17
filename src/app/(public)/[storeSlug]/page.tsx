@@ -35,7 +35,7 @@ const getStore = cache(async (slug: string) => {
         isVerified: true,
         cashOnDeliveryEnabled: true,
         transferEnabled: true,
-        stripeOnboarded: true,
+        stripeOnboarded: true, stripePaymentsEnabled: true,
         _count: { select: { products: { where: { status: "ACTIVE", deletedAt: null } } } },
       },
   })
@@ -172,7 +172,7 @@ export default async function StorePage({
                     <div className="flex items-center gap-2 flex-wrap mb-2">
                       <h1 className="text-2xl md:text-3xl font-bold">{store.name}</h1>
                       {store.isVerified && <VerifiedBadge compact />}
-                      {store.stripeOnboarded && (
+                      {store.stripeOnboarded && store.stripePaymentsEnabled && (
                         <Badge variant="outline" className="border-primary/30 text-primary">
                           {PAYMENT_METHOD_LABELS.STRIPE}
                         </Badge>

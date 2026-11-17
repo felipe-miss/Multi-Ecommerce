@@ -63,7 +63,7 @@ export async function PATCH(
   }
   const normalizedVariantOptions = normalizeVariantOptions(data.variantOptions)
   const hasVariantQty = normalizedVariantOptions.some((option) =>
-    option.values.some((value) => typeof value.quantity === "number" && value.quantity > 0)
+    option.values.some((value) => typeof value.quantity === "number")
   )
   const resolvedStock = data.manageStock
     ? (normalizedVariantOptions.length > 0 && hasVariantQty ? sumVariantQuantities(normalizedVariantOptions) : data.stock)

@@ -4,12 +4,16 @@ import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { buildStoreUploadPath } from "@/lib/blob-path"
 import { downloadRemoteImage, hasImageSignature, remoteImageLimits } from "@/lib/remote-image"
+import { checkRateLimit } from "@/lib/rate-limit"
 
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) {
     return NextResponse.json({ message: "No autorizado" }, { status: 401 })
   }
+  // Uploads and remote image downloads cost bandwidth and Blob storage: cap per user.
+  const limit = checkRateLimit(`upload:${session.user.id}`, 30, 60_000)
+  if (!limit.allowed) return NextResponse.json({ message: "Demasiadas imágenes seguidas. Espera un momento." }, { status: 429, headers: { "Retry-After": String(limit.retryAfter) } })
 
   const formData = await req.formData()
   const file = formData.get("file")

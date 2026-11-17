@@ -37,6 +37,10 @@ export const stripe = {
   get coupons() { return getStripe().coupons },
   get prices() { return getStripe().prices },
   get products() { return getStripe().products },
+  get oauth() { return getStripe().oauth },
+  get balance() { return getStripe().balance },
+  get payouts() { return getStripe().payouts },
+  get v2() { return getStripe().v2 },
 }
 
 export const COMMISSION_RATE = 0.10

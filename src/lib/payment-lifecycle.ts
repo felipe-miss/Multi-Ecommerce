@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { isFullRefund } from "@/lib/billing-rules"
 import { stripe } from "@/lib/stripe"
 import { checkoutRecoveryAction } from "@/lib/checkout-recovery"
+import { changeVariantStock, snapshotSelection } from "@/lib/variant-stock"
 
 export const STRIPE_CHECKOUT_TTL_SECONDS = 30 * 60
 export const RESERVATION_TTL_MS = 35 * 60 * 1_000
@@ -26,6 +27,7 @@ export async function releaseOrderReservation(orderId: string) {
     for (const item of order.items) {
       if (!stockedProducts.has(item.productId)) continue
       await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: item.quantity } } })
+      await changeVariantStock(tx, item.productId, snapshotSelection(item.productSnapshot), item.quantity)
     }
     await tx.payment.updateMany({ where: { orderId, status: "PENDING" }, data: { status: "FAILED" } })
     return true
@@ -103,6 +105,7 @@ export async function completeFullRefund({
     for (const item of payment.order.items) {
       if (!stockedProducts.has(item.productId)) continue
       await tx.product.update({ where: { id: item.productId }, data: { stock: { increment: item.quantity } } })
+      await changeVariantStock(tx, item.productId, snapshotSelection(item.productSnapshot), item.quantity)
     }
     return true
   })

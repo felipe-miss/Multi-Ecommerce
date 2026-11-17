@@ -68,7 +68,7 @@ export const storeUpdateSchema = z.object({
 const productVariantValueSchema = z.object({
   imageUrl: z.string().url().optional().nullable(),
   value: z.string().min(1).max(40),
-  quantity: z.number().int().positive().optional().nullable(),
+  quantity: z.number().int().min(0).optional().nullable(),
 })
 
 const productVariantOptionSchema = z.object({

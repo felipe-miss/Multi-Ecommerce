@@ -23,6 +23,7 @@ import { Separator } from "@/components/ui/separator"
 import { useCartStore } from "@/stores/cart"
 import { formatPrice } from "@/lib/utils"
 import { DeliveryLocationPicker } from "@/components/checkout/delivery-location-picker"
+import { CartSync } from "@/components/cart/cart-sync"
 import {
   DELIVERY_METHOD_LABELS,
   isLocalDeliveryConfigured,
@@ -44,6 +45,7 @@ type FormData = z.infer<typeof schema>
 type StoreOptions = StoreFulfillment & {
   cashOnDeliveryEnabled: boolean
   stripeTestMode?: boolean
+  stripePaymentsEnabled?: boolean
   stripeOnboarded: boolean
   transferEnabled: boolean
 }
@@ -220,6 +222,7 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
   const selectedPaymentMethod = hasAnyPayment && !availablePaymentMethods.includes(paymentMethod)
     ? availablePaymentMethods[0]
     : paymentMethod
+  const localDeliveryAvailable = !optionsLoading && isLocalDeliveryConfigured(storeOptions)
   const deliveryFee = deliveryMethod === "LOCAL_DELIVERY" ? storeOptions?.deliveryFee ?? 0 : 0
   const deliveryReady = deliveryMethod === "PICKUP" || (
     isLocalDeliveryConfigured(storeOptions) &&
@@ -240,24 +243,46 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
 
   const [requestedCoupon, setRequestedCoupon] = useState("")
   const [revision, setRevision] = useState(0)
-  const [quoteState, setQuoteState] = useState<{ key: string; quote?: CheckoutQuote; error?: string } | null>(null)
+  const [quoteState, setQuoteState] = useState<{ key: string; quote?: CheckoutQuote; error?: string; couponError?: string; retryable?: boolean } | null>(null)
   const quotePayload = JSON.stringify({ storeId: checkoutStoreId, deliveryMethod, couponCode: requestedCoupon || undefined, items: checkoutItems.map((item) => ({ productId: item.productId, quantity: item.quantity, variantSelection: item.variantSelection })) })
   const quoteKey = quotePayload + ":" + revision
   useEffect(() => {
     if (!checkoutStoreId || !checkoutItems.length) return
     const controller = new AbortController()
-    fetch("/api/checkout/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: quotePayload, signal: controller.signal })
-      .then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.message ?? "No pudimos calcular tu compra"); return data as CheckoutQuote })
+    const requestQuote = (body: string) => fetch("/api/checkout/quote", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw Object.assign(new Error(data.message ?? "No pudimos calcular tu compra"), { retryable: response.status >= 500 || response.status === 429 })
+        return data as CheckoutQuote
+      })
+    requestQuote(quotePayload)
       .then((quote) => { if (!controller.signal.aborted) setQuoteState({ key: quoteKey, quote }) })
-      .catch((error) => { if (!controller.signal.aborted) setQuoteState({ key: quoteKey, error: error instanceof Error ? error.message : "No hay conexión. Inténtalo de nuevo." }) })
+      .catch(async (error: unknown) => {
+        if (controller.signal.aborted) return
+        const offline = error instanceof TypeError
+        const retryable = offline || Boolean((error as { retryable?: boolean }).retryable)
+        const message = offline || !(error instanceof Error) ? "No hay conexión. Inténtalo de nuevo." : error.message
+        const parsedPayload = JSON.parse(quotePayload) as { couponCode?: string }
+        // A rejected coupon must not hide the total: quote without it and keep the error next to the field.
+        if (parsedPayload.couponCode && !retryable) {
+          try {
+            const quote = await requestQuote(JSON.stringify({ ...parsedPayload, couponCode: undefined }))
+            if (!controller.signal.aborted) setQuoteState({ key: quoteKey, quote, couponError: message })
+            return
+          } catch { /* fall through to the general error */ }
+        }
+        if (!controller.signal.aborted) setQuoteState({ key: quoteKey, error: message, retryable })
+      })
     return () => controller.abort()
   }, [checkoutStoreId, checkoutItems.length, quotePayload, quoteKey])
   const quote = quoteState?.key === quoteKey ? quoteState.quote : undefined
   const quoteError = quoteState?.key === quoteKey ? quoteState.error : undefined
+  const couponError = quoteState?.key === quoteKey ? quoteState.couponError : undefined
+  const quoteRetryable = quoteState?.key === quoteKey && Boolean(quoteState.retryable)
   const normalizedCoupon = couponCode.trim().toUpperCase().replace(/\s+/g, "-")
   const couponPending = normalizedCoupon !== requestedCoupon
   const finalTotal = quote?.total ?? checkoutTotal + deliveryFee
-  const blockedReason = optionsLoading || profileLoading ? "Estamos cargando los datos de tu compra." : !hasAnyPayment ? "Esta tienda no tiene métodos de pago disponibles." : !isValid ? "Completa nombre, correo, teléfono y ciudad para continuar." : !deliveryReady ? "Selecciona una ubicación válida y revisa la entrega local." : couponPending ? "Aplica o elimina el cupón antes de confirmar." : !quote ? quoteError ?? "Estamos calculando el total de tu compra." : ""
+  const blockedReason = optionsLoading || profileLoading ? "Estamos cargando los datos de tu compra." : !hasAnyPayment ? "Esta tienda no tiene métodos de pago disponibles." : !isValid ? "Completa nombre, correo, teléfono y ciudad para continuar." : !deliveryReady ? "Selecciona una ubicación válida y revisa la entrega local." : couponPending ? "Aplica o elimina el cupón antes de confirmar." : couponError ? "El cupón no aplica. Corrígelo o quítalo para confirmar." : !quote ? quoteError ?? "Estamos calculando el total de tu compra." : ""
   const canSubmit = !loading && !blockedReason && Boolean(quote)
   const actionLabel = loading ? "Procesando…" : selectedPaymentMethod === "TRANSFER" ? "Generar referencia" : selectedPaymentMethod === "STRIPE" ? storeOptions?.stripeTestMode ? "Pagar con tarjeta (TEST)" : "Pagar con Stripe" : "Confirmar pedido"
   function applyCoupon() { setRequestedCoupon(normalizedCoupon); setRevision((value) => value + 1) }
@@ -266,6 +291,7 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
   if (!mounted || !items.length) return null
   if (!checkoutStoreId) return <div className="container mx-auto max-w-2xl px-4 py-12"><h1 className="text-3xl font-semibold">Elige una tienda</h1><p className="my-4">Cada tienda procesa su pedido por separado. Tus demás productos seguirán guardados.</p><Button asChild><Link href="/cart">Elegir tienda en el carrito</Link></Button></div>
   return <div className="checkout-flow container mx-auto max-w-5xl px-4 pb-44 pt-6 lg:pb-12">
+    <CartSync />
     <Link href="/cart" className="mb-3 inline-flex min-h-11 items-center text-sm underline underline-offset-4">Volver al carrito</Link>
     <h1 className="mb-2 text-3xl font-semibold">Finalizar compra</h1>
     <p className="mb-6 text-sm text-muted-foreground">Compra como invitado. {hasPendingItems ? "Los productos de otras tiendas seguirán guardados." : "Revisa tus productos y elige cómo recibirlos."}</p>
@@ -282,15 +308,15 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
           <div className="col-span-2 space-y-1"><Label htmlFor="customer-notes">Notas (opcional)</Label><Input id="customer-notes" className="h-11" {...register("notes")} /></div>
         </div></section>
         <Separator />
-        <fieldset><legend className="mb-3 text-xl font-semibold">Entrega</legend><div className="divide-y">{DELIVERY_METHODS.map((method) => <label key={method} className="flex min-h-14 cursor-pointer items-center gap-3 py-3"><input type="radio" name="delivery-method" value={method} checked={deliveryMethod === method} onChange={() => setDeliveryMethod(method)} className="h-5 w-5 accent-primary" /><span className="flex-1 font-medium">{DELIVERY_METHOD_LABELS[method]}</span><span className="text-sm">{method === "PICKUP" ? "Sin costo" : optionsLoading ? "Consultando…" : storeOptions?.deliveryFee == null ? "Sin configurar" : formatPrice(storeOptions.deliveryFee)}</span></label>)}</div>
+        <fieldset><legend className="mb-3 text-xl font-semibold">Entrega</legend><div className="divide-y">{DELIVERY_METHODS.map((method) => { const unavailable = method === "LOCAL_DELIVERY" && !localDeliveryAvailable; return <label key={method} className={unavailable ? "flex min-h-14 cursor-not-allowed items-center gap-3 py-3 text-muted-foreground" : "flex min-h-14 cursor-pointer items-center gap-3 py-3"}><input type="radio" name="delivery-method" value={method} checked={deliveryMethod === method} disabled={unavailable} aria-describedby={unavailable ? "local-delivery-unavailable" : undefined} onChange={() => setDeliveryMethod(method)} className="h-5 w-5 accent-primary" /><span className="flex-1 font-medium">{DELIVERY_METHOD_LABELS[method]}</span><span id={unavailable ? "local-delivery-unavailable" : undefined} className="text-sm">{method === "PICKUP" ? "Sin costo" : optionsLoading ? "Consultando…" : unavailable ? "Esta tienda no hace entregas a domicilio" : formatPrice(storeOptions?.deliveryFee ?? 0)}</span></label> })}</div>
           <div className="mt-3">{optionsLoading ? <p role="status" className="text-sm">Consultando datos de entrega…</p> : deliveryMethod === "PICKUP" ? <StoreFulfillmentInfo store={storeOptions ?? {}} pickup plain /> : <div className="space-y-4"><StoreFulfillmentInfo store={storeOptions ?? {}} plain />{storeOptions?.latitude != null && storeOptions.longitude != null ? <DeliveryLocationPicker storeCenter={{ lat: storeOptions.latitude, lng: storeOptions.longitude }} value={deliveryLocation} onChange={setDeliveryLocation} disabled={loading} showErrorDetails={showMapsErrorDetails} /> : <p role="status">La tienda aún no configura su ubicación para entrega local.</p>}</div>}</div>
         </fieldset>
         <Separator />
-        <fieldset><legend className="mb-3 text-xl font-semibold">Pago</legend>{storeOptions?.stripeTestMode && !canUseStripe && !optionsLoading && <label className="flex min-h-14 items-start gap-3 py-3 text-muted-foreground"><input type="radio" disabled className="mt-1 h-5 w-5 shrink-0" name="payment-method" /><span><span className="block font-medium">Tarjeta (TEST)</span><span className="text-sm">Pendiente configurar Stripe TEST. Sin cargos reales.</span></span></label>}{optionsLoading ? <p role="status">Cargando métodos de pago…</p> : <div className="divide-y">{availablePaymentMethods.map((method) => <label key={method} className="flex min-h-14 cursor-pointer items-start gap-3 py-3"><input type="radio" className="mt-1 h-5 w-5 shrink-0 accent-primary" name="payment-method" value={method} checked={selectedPaymentMethod === method} onChange={() => setPaymentMethod(method)} /><span><span className="block font-medium">{method === "STRIPE" ? stripeCard.label : PAYMENT_METHOD_CARDS[method].label}</span><span className="text-sm text-muted-foreground">{method === "CASH_ON_DELIVERY" ? "Pagas al recibir tu pedido." : method === "STRIPE" ? stripeCard.description : PAYMENT_METHOD_CARDS[method].description}</span></span></label>)}</div>}</fieldset>
+        <fieldset><legend className="mb-3 text-xl font-semibold">Pago</legend>{optionsLoading ? <p role="status">Cargando métodos de pago…</p> : <div className="divide-y">{availablePaymentMethods.map((method) => <label key={method} className="flex min-h-14 cursor-pointer items-start gap-3 py-3"><input type="radio" className="mt-1 h-5 w-5 shrink-0 accent-primary" name="payment-method" value={method} checked={selectedPaymentMethod === method} onChange={() => setPaymentMethod(method)} /><span><span className="block font-medium">{method === "STRIPE" ? stripeCard.label : PAYMENT_METHOD_CARDS[method].label}</span><span className="text-sm text-muted-foreground">{method === "CASH_ON_DELIVERY" ? "Pagas al recibir tu pedido." : method === "STRIPE" ? stripeCard.description : PAYMENT_METHOD_CARDS[method].description}</span></span></label>)}</div>}</fieldset>
         <Separator />
-        <details><summary className="flex min-h-11 cursor-pointer items-center font-medium">{quote?.couponCode ? "Cupón aplicado: " + quote.couponCode : "Añadir cupón (opcional)"}</summary><div className="space-y-2 pb-3 pt-2"><Label htmlFor="coupon-code">Código de cupón</Label><div className="flex gap-2"><Input id="coupon-code" value={couponCode} onChange={(event) => setCouponCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon() } }} className="h-11" autoComplete="off" aria-describedby="coupon-feedback" /><Button type="button" className="min-h-11" onClick={applyCoupon}>Aplicar</Button></div><p id="coupon-feedback" role="status" className="text-sm">{couponPending ? "Aplica el código para revisar el descuento antes de confirmar." : quoteError ?? (quote?.couponCode ? "Descuento incluido en el total." : "El descuento se mostrará antes de confirmar.")}</p>{(couponCode || requestedCoupon) && <Button type="button" variant="ghost" className="min-h-11" onClick={() => { setCouponCode(""); setRequestedCoupon("") }}>Eliminar cupón</Button>}</div></details>
+        <details><summary className="flex min-h-11 cursor-pointer items-center font-medium">{quote?.couponCode ? "Cupón aplicado: " + quote.couponCode : "Añadir cupón (opcional)"}</summary><div className="space-y-2 pb-3 pt-2"><Label htmlFor="coupon-code">Código de cupón</Label><div className="flex gap-2"><Input id="coupon-code" value={couponCode} onChange={(event) => setCouponCode(event.target.value.toUpperCase())} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyCoupon() } }} className="h-11" autoComplete="off" aria-describedby="coupon-feedback" /><Button type="button" className="min-h-11" onClick={applyCoupon}>Aplicar</Button></div><p id="coupon-feedback" role="status" className={couponError && !couponPending ? "text-sm text-destructive" : "text-sm"}>{couponPending ? "Aplica el código para revisar el descuento antes de confirmar." : couponError ?? (quote?.couponCode ? "Descuento incluido en el total." : "El descuento se mostrará antes de confirmar.")}</p>{(couponCode || requestedCoupon) && <Button type="button" variant="ghost" className="min-h-11" onClick={() => { setCouponCode(""); setRequestedCoupon("") }}>Eliminar cupón</Button>}</div></details>
         <div className="border-t pt-4 lg:hidden">{priceBreakdown}</div>
-        {quoteError && <div role="alert" className="space-y-2 text-sm"><p>{quoteError}</p><Button type="button" variant="outline" className="min-h-11" onClick={() => setRevision((value) => value + 1)}>Recalcular total</Button></div>}
+        {quoteError && <div role="alert" className="space-y-2 text-sm"><p>{quoteError}</p>{quoteRetryable && <Button type="button" variant="outline" className="min-h-11" onClick={() => setRevision((value) => value + 1)}>Recalcular total</Button>}</div>}
         <div ref={actionBarRef} className="fixed inset-x-0 bottom-0 z-50 border-t bg-background px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] pt-3 lg:static lg:z-auto lg:border-0 lg:bg-transparent lg:p-0">
           <div className="mx-auto max-w-5xl"><p id="checkout-status" role="status" className="mb-2 text-sm">{loading ? "Procesando tu pedido…" : blockedReason || "Datos completos. Revisa el total antes de confirmar."}</p><div className="flex items-center gap-4"><div className="min-w-0 shrink-0 lg:hidden"><span className="block text-xs">Total MXN</span><strong className="text-lg tabular-nums" aria-live="polite">{quote ? formatPrice(finalTotal) : "Calculando…"}</strong></div><Button type="submit" className="min-h-12 flex-1 whitespace-normal px-4 py-3" disabled={!canSubmit} aria-describedby="checkout-status">{actionLabel}</Button></div></div>
         </div>

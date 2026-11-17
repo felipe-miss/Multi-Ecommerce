@@ -1,6 +1,7 @@
 import { Resend } from "resend"
 import { formatPrice } from "@/lib/utils"
 import { buildTransferReference, type TransferDetails } from "@/lib/transfer-details"
+import { buildOrderPath } from "@/lib/order-access"
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null
 const emailFrom = process.env.RESEND_FROM_EMAIL ?? process.env.EMAIL_FROM ?? "AionSite <onboarding@resend.dev>"
@@ -364,7 +365,7 @@ export async function sendOrderConfirmationEmail({
       summaryRows,
       infoBlocks: buildPaymentDetails({ paymentMethodLabel, transferCode, transferDetails, customerInfo }),
       ctaLabel: "Ver mis pedidos",
-      ctaHref: `${appUrl}/orders/${orderId}`,
+      ctaHref: `${appUrl}${buildOrderPath(orderId)}`,
       footerNote: "Gracias por comprar con nosotros.",
     }),
   }, { idempotencyKey: `order-confirmation/${orderId}` })
@@ -419,7 +420,7 @@ export async function sendOrderReceivedEmail({
       summaryRows,
       infoBlocks: buildPaymentDetails({ paymentMethodLabel, transferCode, transferDetails, customerInfo }),
       ctaLabel: "Ver mis pedidos",
-      ctaHref: `${appUrl}/orders/${orderId}`,
+      ctaHref: `${appUrl}${buildOrderPath(orderId)}`,
       footerNote: "Si necesitas ayuda, responde este correo o contacta a la tienda.",
     }),
   }, { idempotencyKey: `order-received/${orderId}` })
@@ -507,7 +508,7 @@ export async function sendOrderDeliveredEmail({
         <p>Gracias por comprar con nosotros.</p>
       `,
       ctaLabel: "Ver mis pedidos",
-      ctaHref: `${appUrl}/orders/${orderId}`,
+      ctaHref: `${appUrl}${buildOrderPath(orderId)}`,
     }),
   }, { idempotencyKey: `order-delivered/${orderId}` })
   if (error) throw new Error(error.message)

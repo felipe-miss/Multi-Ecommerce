@@ -10,6 +10,7 @@ import { toMinorUnits, fromMinorUnits } from "@/lib/money"
 import { normalizeCouponCode } from "@/lib/store-coupons"
 import { STRIPE_CHECKOUT_TTL_SECONDS } from "@/lib/payment-lifecycle"
 import type { ProductVariantSelection } from "@/lib/product-variants"
+import { changeVariantStock } from "@/lib/variant-stock"
 
 type Input = {
   checkoutToken: string; storeId: string; expectedTotal?: number; couponCode?: string
@@ -21,6 +22,7 @@ type Input = {
 type DraftPayload = {
   input: Input; customerId: string | null
   quote: ReturnType<typeof quoteCheckout>; platformFee: number; couponId: string | null
+  destinationAccountId?: string
   products: { id: string; storeId: string; name: string; price: number; images: string[]; sku: string | null; stock: number; manageStock: boolean; variantOptions: unknown }[]
 }
 
@@ -49,11 +51,14 @@ export async function createTestCheckout(input: Input, customerId: string | null
     checkOrderLimit(input.storeId), getEffectivePlan(input.storeId),
   ])
   if (!store || !limit.ok) throw new Error("La tienda no puede recibir este pedido.")
+  if (!store.stripePaymentsEnabled) throw new Error("Esta tienda tiene deshabilitado el pago con tarjeta")
+  if (store.stripeSettlementMode !== "LEGACY" && (!store.stripeAccountId || !store.stripeOnboarded)) throw new Error("La cuenta de cobro todavía no está verificada")
   if (input.deliveryMethod === "LOCAL_DELIVERY" && !input.deliveryLocation) throw new Error("Indica dónde entregar el pedido.")
   const quote = quoteCheckout({ store, products, items: input.items, deliveryMethod: input.deliveryMethod, couponCode, coupon })
   if (input.expectedTotal !== undefined && toMinorUnits(input.expectedTotal) !== toMinorUnits(quote.total)) throw new Error("El total cambió. Revisa tu compra.")
   const payload: DraftPayload = {
     input, customerId, quote, couponId: coupon?.id ?? null,
+    ...(store.stripeSettlementMode !== "LEGACY" && store.stripeAccountId ? { destinationAccountId: store.stripeAccountId } : {}),
     platformFee: fromMinorUnits(Math.round(toMinorUnits(quote.subtotal - quote.discountAmount) * (plan?.commissionRate ?? 0.05))),
     products: products.map(({ id, storeId, name, price, images, sku, stock, manageStock, variantOptions }) => ({ id, storeId, name, price, images, sku, stock, manageStock, variantOptions })),
   }
@@ -70,6 +75,7 @@ export async function createTestCheckout(input: Input, customerId: string | null
     mode: "payment", payment_method_types: ["card"], customer_email: saved.input.customerInfo.email,
     line_items: [{ price_data: { currency: "mxn", unit_amount: toMinorUnits(saved.quote.total), product_data: { name: "Compra Shop AionSite (TEST)" } }, quantity: 1 }],
     metadata: { testDraftId: draft.id },
+    ...(saved.destinationAccountId ? { payment_intent_data: { application_fee_amount: toMinorUnits(saved.platformFee), transfer_data: { destination: saved.destinationAccountId } } } : {}),
     expires_at: expiresAt,
     success_url: `${origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/checkout?storeId=${input.storeId}`, locale: "es",
@@ -116,6 +122,7 @@ export async function confirmTestCheckout(session: Stripe.Checkout.Session) {
         if (!products.find(p => p.id === item.productId)?.manageStock) continue
         const changed = await tx.product.updateMany({ where: { id: item.productId, stock: { gte: item.quantity } }, data: { stock: { decrement: item.quantity } } })
         if (changed.count !== 1) throw new Error("TEST_CHECKOUT_UNAVAILABLE")
+        if (!(await changeVariantStock(tx, item.productId, item.variantSelection, -item.quantity))) throw new Error("TEST_CHECKOUT_UNAVAILABLE")
       }
       if (couponId) {
         const coupon = await tx.storeCoupon.findUniqueOrThrow({ where: { id: couponId } })
@@ -148,7 +155,8 @@ export async function confirmTestCheckout(session: Stripe.Checkout.Session) {
     })
     if (claimed.orderId || claimed.status === "REFUNDED") return claimed.orderId
     // Stock/limits may change while paying. Refund the TEST payment instead of creating an invalid order.
-    await stripe.refunds.create({ payment_intent: paymentIntentId }, { idempotencyKey: `test-draft-refund:${draftId}` })
+    const saved = claimed.payload as unknown as DraftPayload
+    await stripe.refunds.create({ payment_intent: paymentIntentId, ...(saved.destinationAccountId ? { reverse_transfer: true, refund_application_fee: true } : {}) }, { idempotencyKey: `test-draft-refund:${draftId}` })
     await db.testCheckoutDraft.update({ where: { id: draftId }, data: { status: "REFUNDED" } })
     return null
   }

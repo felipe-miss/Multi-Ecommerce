@@ -212,7 +212,7 @@ export default async function StoreProductPage({
                     {product.store.isVerified && <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Verificada</span>}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {product.store.stripeOnboarded && `${PAYMENT_METHOD_LABELS.STRIPE} disponible`}
+                    {product.store.stripeOnboarded && product.store.stripePaymentsEnabled && `${PAYMENT_METHOD_LABELS.STRIPE} disponible`}
                     {product.store.cashOnDeliveryEnabled && ` · ${PAYMENT_METHOD_LABELS.CASH_ON_DELIVERY} disponible`}
                     {product.store.transferEnabled && ` · ${PAYMENT_METHOD_LABELS.TRANSFER} disponible`}
                   </p>

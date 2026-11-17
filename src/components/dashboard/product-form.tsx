@@ -103,8 +103,8 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
       values: option.values.map((value) => ({
         value: value.value,
         imageUrl: value.imageUrl,
-        quantityEnabled: typeof value.quantity === "number" && value.quantity > 0,
-        quantityText: typeof value.quantity === "number" && value.quantity > 0 ? String(value.quantity) : "",
+        quantityEnabled: typeof value.quantity === "number",
+        quantityText: typeof value.quantity === "number" ? String(value.quantity) : "",
       })),
     }))
   )
@@ -235,7 +235,7 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
       name: draft.name,
       values: draft.values.map((entry) => ({
         value: entry.value,
-        quantity: entry.quantityEnabled ? Number(entry.quantityText) : null,
+        quantity: entry.quantityEnabled ? (entry.quantityText.trim() === "" ? Number.NaN : Number(entry.quantityText)) : null,
         imageUrl: entry.imageUrl || null,
       })),
     }))
@@ -248,16 +248,16 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
     }
 
     const invalidQuantity = rawVariantOptions.find((option) =>
-      option.values.some((value) => value.quantity !== null && (!Number.isInteger(value.quantity) || value.quantity < 1))
+      option.values.some((value) => value.quantity !== null && (!Number.isInteger(value.quantity) || value.quantity < 0))
     )
     if (invalidQuantity) {
       setLoading(false)
-      toast.error("La qty de cada variante debe ser un numero entero mayor a 0")
+      toast.error("La cantidad de cada variante debe ser un número entero de 0 o más (0 = agotada)")
       return
     }
 
     const variantOptions = normalizeVariantOptions(rawVariantOptions)
-    const hasVariantQty = variantOptions.some((option) => option.values.some((value) => typeof value.quantity === "number" && value.quantity > 0))
+    const hasVariantQty = variantOptions.some((option) => option.values.some((value) => typeof value.quantity === "number"))
     const stock = data.manageStock
       ? (variantOptions.length > 0 && hasVariantQty ? sumVariantQuantities(variantOptions) : data.stock)
       : 0
@@ -567,7 +567,7 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
                               </Label>
                               <Input
                                 type="number"
-                                min="1"
+                                min="0"
                                 placeholder="0"
                                 value={valueDraft.quantityText}
                                 onChange={(e) => updateVariantValueDraft(index, valueIndex, { quantityText: e.target.value })}

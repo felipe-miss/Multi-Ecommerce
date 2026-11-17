@@ -3,15 +3,11 @@
 import { useEffect } from "react"
 import { useCartStore } from "@/stores/cart"
 
-export function ClearCartOnSuccess({ storeId }: { storeId?: string | null }) {
-  const clearCart = useCartStore((s) => s.clearCart)
+// Only rendered for a verified order: removes that store's items and keeps other stores' carts.
+export function ClearCartOnSuccess({ storeId }: { storeId: string }) {
   const removeStoreItems = useCartStore((s) => s.removeStoreItems)
   useEffect(() => {
-    if (storeId) {
-      removeStoreItems(storeId)
-      return
-    }
-    clearCart()
-  }, [clearCart, removeStoreItems, storeId])
+    removeStoreItems(storeId)
+  }, [removeStoreItems, storeId])
   return null
 }

@@ -110,6 +110,10 @@ model Store {
   stripeAccountId         String?
   stripeCustomerId        String?
   stripeOnboarded         Boolean   @default(false)
+  stripePaymentsEnabled  Boolean   @default(true)
+  stripeSettlementMode   String    @default("LEGACY")
+  stripeManagedAcceptedAt DateTime?
+  stripeManagedTermsVersion String?
   customDomain            String?   @unique
   isActive                Boolean   @default(true)
   cashOnDeliveryEnabled   Boolean   @default(true)
@@ -134,8 +138,41 @@ model Store {
   cartItems    CartItem[]
   deliveries   Delivery[]
   subscription StoreSubscription?
+  stripeConnectAttempts StripeConnectAttempt[]
+  stripeSellerPayouts StripeSellerPayout[]
 
   @@map("stores")
+}
+
+model StripeConnectAttempt {
+  id String @id @default(cuid())
+  stateHash String @unique
+  storeId String
+  store Store @relation(fields: [storeId], references: [id])
+  userId String
+  testMode Boolean
+  expiresAt DateTime
+  consumedAt DateTime?
+  createdAt DateTime @default(now())
+}
+
+model StripeSellerPayout {
+  id String @id @default(cuid())
+  storeId String
+  store Store @relation(fields: [storeId], references: [id])
+  stripeAccountId String
+  settlementDate String
+  amountCents Int
+  currency String @default("mxn")
+  status String @default("REQUESTED")
+  attempt Int @default(1)
+  stripePayoutId String? @unique
+  requestedBy String
+  testMode Boolean
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([stripeAccountId, settlementDate])
+  @@index([storeId, createdAt])
 }
 
 model StoreMember {

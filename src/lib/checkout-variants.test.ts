@@ -36,6 +36,12 @@ for (const path of ["src/app/api/checkout/route.ts", "src/app/api/webhooks/strip
       let updates = 0
       await runInNewContext(code, {
         ...variants,
+        // The variant JSON is decremented with the same quantity as product.stock.
+        changeVariantStock: async (_tx: unknown, productId: string, _selection: unknown, delta: number) => {
+          assert.equal(productId, "test-product")
+          assert.equal(delta, -quantity)
+          return true
+        },
         items: [{ productId: "test-product", quantity, variantSelection: selection }],
         products: [{ id: "test-product", manageStock, stock: 10, variantOptions }],
         storeId: "test-store", metadata: { storeId: "test-store" },
@@ -79,6 +85,7 @@ for (const path of ["src/app/api/checkout/route.ts", "src/app/api/webhooks/strip
       variantSelection: [{ name: "Talla", value: size }, { name: " color ", value: " AZUL " }] })
     const run = (items: unknown[], products = [product]) => runInNewContext(code, {
       ...variants, items, products, storeId: "test-store", metadata: { storeId: "test-store" },
+      changeVariantStock: async () => true,
       tx: { product: { updateMany: async () => ({ count: 1 }) } },
     }, { timeout: 1_000 })
     await assert.rejects(run([makeItem("M", 2), makeItem("L", 2)]), /STOCK_UNAVAILABLE|Stock/)

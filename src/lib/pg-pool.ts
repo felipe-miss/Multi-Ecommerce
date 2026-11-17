@@ -24,9 +24,11 @@ export function sanitizePgUrl(url: string): string {
 
 export function createPgPool(connectionString: string, max = 1): Pool {
   const sanitized = sanitizePgUrl(connectionString)
+  const localTest = process.env.STRIPE_MODE === "test"
+    && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(sanitized).hostname)
   return new Pool({
     connectionString: sanitized,
-    ssl: getPgSslConfig(),
+    ssl: localTest ? false : getPgSslConfig(),
     max,
   })
 }

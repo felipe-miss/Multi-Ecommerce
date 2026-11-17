@@ -25,6 +25,8 @@ import { DELIVERY_METHODS, isLocalDeliveryConfigured } from "@/lib/delivery"
 import { checkoutCustomerSchema } from "@/lib/checkout-customer"
 import { createLogger, serializeError } from "@/lib/observability"
 import { checkRateLimit, getClientAddress } from "@/lib/rate-limit"
+import { createOrderAccessToken } from "@/lib/order-access"
+import { changeVariantStock } from "@/lib/variant-stock"
 
 const logger = createLogger("checkout")
 
@@ -104,6 +106,10 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ message: "Carrito o datos invalidos" }, { status: 422 })
 
   const { checkoutToken, items, storeId, customerInfo, paymentMethod, deliveryMethod, deliveryLocation, couponCode: rawCouponCode } = parsed.data
+  if (paymentMethod === "STRIPE") {
+    const cardStore = await db.store.findFirst({ where: { id: storeId, isActive: true, deletedAt: null }, select: { stripePaymentsEnabled: true } })
+    if (!cardStore?.stripePaymentsEnabled) return NextResponse.json({ message: "Esta tienda tiene deshabilitado el pago con tarjeta" }, { status: 409 })
+  }
   if (paymentMethod === "STRIPE" && stripeTestMisconfigured()) {
     return NextResponse.json({ message: "Configura claves Stripe TEST válidas para usar el modo de prueba" }, { status: 409 })
   }
@@ -298,6 +304,7 @@ export async function POST(req: Request) {
             data: { stock: { decrement: item.quantity } },
           })
           if (changed.count !== 1) throw new Error("STOCK_UNAVAILABLE")
+          if (!(await changeVariantStock(tx, item.productId, item.variantSelection ?? [], -item.quantity))) throw new Error("STOCK_UNAVAILABLE")
         }
 
         const commissionRate = plan?.commissionRate ?? 0.05
@@ -593,7 +600,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({
-      url: `${origin}/checkout/success?order_id=${order.id}&payment_method=cod`,
+      url: `${origin}/checkout/success?order_id=${order.id}&payment_method=cod&t=${createOrderAccessToken(order.id)}`,
     })
   }
 
@@ -748,7 +755,7 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({
-      url: `${origin}/checkout/success?order_id=${order.id}&payment_method=transfer`,
+      url: `${origin}/checkout/success?order_id=${order.id}&payment_method=transfer&t=${createOrderAccessToken(order.id)}`,
     })
   }
 

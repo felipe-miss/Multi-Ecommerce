@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { StoreSettingsForm } from "@/components/dashboard/store-settings-form"
+import { getEffectivePlan } from "@/lib/plan-limits"
 
 export default async function SettingsPage({
   params,
@@ -43,6 +44,9 @@ export default async function SettingsPage({
             transferReferencePrefix: true,
             transferReferenceExtra: true,
             stripeOnboarded: true,
+            stripePaymentsEnabled: true,
+            stripeAccountId: true,
+            stripeSettlementMode: true,
           },
         },
       },
@@ -66,6 +70,10 @@ export default async function SettingsPage({
         isOwner={membership.role === "OWNER"}
         canManageVisibility={membership.role === "OWNER" || membership.role === "STAFF"}
         stripeOnboarded={store.stripeOnboarded}
+        stripePaymentsEnabled={store.stripePaymentsEnabled}
+        stripeConnected={Boolean(store.stripeAccountId)}
+        stripeSettlementMode={store.stripeSettlementMode}
+        commissionRate={(await getEffectivePlan(store.id))?.commissionRate ?? 0.05}
         cashOnDeliveryEnabled={store.cashOnDeliveryEnabled}
         initialData={{
           address: store.address ?? "", phone: store.phone ?? "", openingHours: store.openingHours ?? "",

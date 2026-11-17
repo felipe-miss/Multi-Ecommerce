@@ -14,8 +14,9 @@ export type ProductVariantSelection = {
   value: string
 }
 
+// null = the variant has no own limit; 0 = the variant is sold out.
 function normalizeQuantity(input: unknown) {
-  return typeof input === "number" && Number.isInteger(input) && input > 0 ? input : null
+  return typeof input === "number" && Number.isInteger(input) && input >= 0 ? input : null
 }
 
 function normalizeVariantValue(entry: unknown): ProductVariantValue | null {
@@ -174,6 +175,36 @@ export function accumulateVariantQuantities(
   return true
 }
 
+
+/**
+ * Applies a sale (negative delta) or a restock (positive delta) to the selected values that track
+ * their own quantity. Returns null when a sale would push a value below zero. Restocks skip values
+ * the seller removed since the sale, so a release never fails because of a catalog edit.
+ */
+export function adjustVariantQuantities(input: unknown, selection: ProductVariantSelection[], delta: number) {
+  if (!Number.isSafeInteger(delta)) return null
+  const options = normalizeVariantOptions(input)
+  const selected = new Map(selection.map((entry) => [entry.name.trim().toLowerCase(), entry.value.trim().toLowerCase()]))
+  let changed = false
+  const next: ProductVariantOption[] = []
+  for (const option of options) {
+    const wanted = selected.get(option.name.trim().toLowerCase())
+    const values: ProductVariantValue[] = []
+    for (const value of option.values) {
+      if (wanted === undefined || value.value.trim().toLowerCase() !== wanted || value.quantity == null) {
+        values.push(value)
+        continue
+      }
+      const quantity = value.quantity + delta
+      if (quantity < 0) return null
+      values.push({ ...value, quantity })
+      changed = true
+    }
+    next.push({ ...option, values })
+  }
+  if (delta < 0 && options.length > 0 && !isValidVariantSelection(options, selection)) return null
+  return { options: next, changed }
+}
 
 export function getVariantImage(options: ProductVariantOption[], selection: ProductVariantSelection[], images: string[]) {
   for (const option of options) {
