@@ -40,11 +40,17 @@ export async function POST(_req: NextRequest, { params }: RouteContext<"/api/sto
   }, { idempotencyKey: `order-refund:${payment.id}` })
 
   if (refund.status === "succeeded") {
-    await completeFullRefund({
-      paymentIntentId: payment.stripePaymentIntentId,
-      refundId: refund.id,
-      amountCents: refund.amount,
-    })
+    try {
+      await completeFullRefund({
+        paymentIntentId: payment.stripePaymentIntentId,
+        refundId: refund.id,
+        amountCents: refund.amount,
+      })
+    } catch {
+      // Stripe already refunded the money; the charge.refunded webhook finishes the
+      // order/stock update idempotently, so don't report a failure to the seller.
+      return NextResponse.json({ id: refund.id, status: "pending", message: "Reembolso enviado. El pedido se actualizará en unos segundos." }, { status: 202 })
+    }
   } else {
     await db.payment.update({ where: { id: payment.id }, data: { stripeRefundId: refund.id } })
   }

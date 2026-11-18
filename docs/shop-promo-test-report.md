@@ -1,56 +1,42 @@
-# Shop AionSite: lanzamiento y tarjeta TEST
+# Shop AionSite: conexión Stripe TEST y promociones
 
-Fecha: 12 de noviembre de 2026. Rama: `codex/shop-promo-test`.
+Actualizado: 13 de noviembre de 2026. Rama: codex/shop-promo-test.
 
-Estado: implementación local preparada; aceptación de pagos y revisión visual pendientes de configurar el entorno TEST. Sin despliegue, push, cambios de datos o migraciones ejecutadas. Se conservaron los cambios locales que ya existían.
-
-## Exploración y alcance
-
-- Planes públicos: `src/app/(public)/plans/page.tsx`; adquisición para vendedores: onboarding y `src/app/api/stores/[storeSlug]/subscription/route.ts`.
-- Stripe ya estaba integrado para Checkout, Billing, Connect y webhooks. No se añadió otra pasarela.
-- La configuración local existente contiene claves LIVE. No se cambiaron ni usaron para cobrar. No hay claves TEST ni base de pruebas configuradas.
-- Consulta de solo lectura a los cuatro planes existentes: Starter 50 MXN, 20 productos, 100 pedidos, 3%; Pro 100 MXN, 80 productos, 150 pedidos, 2%; Business 400 MXN, 150 productos, 250 pedidos, 1%; Agency 1,000 MXN, ilimitado, 0%.
-- Atención: el catálogo estático preexistente `src/lib/plan-catalog.ts` declara Business al 0%, mientras la base consultada declara 1%. Se conservó el catálogo original. La migración promo clona la base, por lo que conserva el 1%. No ejecutar el seed general para crear estas promociones.
-
-## Cambios
-
-- Migración INSERT-only para Starter Promo 40 MXN, Pro Promo 80 MXN, Business Promo 320 MXN y Agency Promo 800 MXN. Copia límites, comisión y características de las filas originales; no actualiza ni elimina esas filas. Las migraciones están pendientes de aplicación en una base aislada.
-- `/plans` y panel de planes muestran etiqueta `-20% Lanzamiento`, precio anterior tachado, ahorro y condiciones. El enlace de adquisición conserva el plan seleccionado.
-- Altas del 13 al 30 de noviembre de 2026, con límites de fecha en America/Mexico_City. Texto de lanzamiento para Ciudad del Carmen, Mérida, Villahermosa y Cancún, sin filtros geográficos.
-- Cupón de suscripción `LANZAMIENTO20`, 20% durante tres meses. Stripe factura el precio mensual normal con descuento temporal y después recupera automáticamente el precio normal. El webhook conserva los límites del plan base.
-- Tarjeta aparece como `Tarjeta (TEST)`. Sin configuración queda visible y deshabilitada. Contraentrega y transferencia mantienen sus rutas existentes.
-- TEST requiere clave separada y base separada, sin fallback a las credenciales ni base existentes. Tanto la aplicación como las migraciones usan la base TEST al seleccionar ese modo. Se rechaza reutilizar el mismo host/puerto/nombre de base con otras credenciales o parámetros.
-- Checkout TEST almacena un intento separado (`TestCheckoutDraft`). No crea pedido, no descuenta inventario y no consume cupones antes de confirmar el pago. Una tarjeta rechazada deja solamente un intento, sin pedido.
-- El webhook o la página de regreso verifican el pago en Stripe y crean un pedido PAID con número. La creación es transaccional, con bloqueo de filas e idempotencia. Si cambian existencias o límites durante el pago, se reembolsa el pago TEST sin crear un pedido inválido.
-- No se usan las cuentas Connect LIVE del vendedor en los pagos TEST. No se envían correos de pedido ni WhatsApp en ese modo.
-- Las URLs de regreso TEST apuntan al entorno desde el que se inició la compra.
+Stripe TEST conectado localmente. Se reutilizó el sandbox existente de AionSite Shop (acct_1TsqjFIa4URRn2Yl). Clave TEST y secreto del webhook guardados únicamente en .env.local, excluido de Git. Las claves LIVE existentes se conservaron. No se desplegó ni se cobró dinero real.
 
 ## Verificación obligatoria
 
-1. Build final: terminó con código 0. Typecheck independiente pasa. Pruebas automatizadas: 62 aprobadas, cero fallos. Lint: cero errores y 14 advertencias existentes. El build imprimió errores de consulta por columnas ausentes (`stores.address`, `orders.shippingFee`) correspondientes a cambios locales preexistentes y migraciones no aplicadas. Esto impide afirmar que el entorno está libre de errores.
-2. Ocho planes: implementación y migración preparadas. Precios y fechas cubiertos con pruebas; visualización de las ocho filas en `/plans` pendiente de aplicar migraciones en TEST. La base existente no recibió planes nuevos.
-3. Adquirir promoción: código preparado para cobrar 80% del precio mensual normal durante tres meses y mantener límites/comisión. Verificación del importe en Stripe Checkout pendiente de claves TEST. Hoy 12 de noviembre el servidor rechaza altas promo; la vigencia comienza el día 13.
-4. Invitado → ISLA PAPEL → FOAMY DIAMANTADO → Verde → carrito → checkout → 4242 4242 4242 4242: no ejecutado. Faltan claves, webhook, base aislada y copia anonimizada de esos datos. No se creó un pedido ni se realizó un cargo real. Caducidad de prueba 12/34 y CVC 123.
-5. 4000 0000 0000 0002: prueba real en Stripe pendiente. La prueba automatizada verifica que sesiones impagadas, LIVE, de suscripción o sin intento reconocido no alcanzan la persistencia de pedidos. El mensaje de rechazo corresponde al Checkout alojado de Stripe y requiere verificación con esa tarjeta.
-6. Contraentrega y transferencia: rutas conservadas; pruebas generales pasan. Compras completas con ambas modalidades pendientes de base TEST. No se realizaron pedidos reales.
-7. Móvil de aproximadamente 390 px: pendiente de revisión visual de `/plans` y `/checkout` con el entorno TEST preparado. No se afirma aprobación visual.
-8. Sin despliegue a producción. Cambios locales en `codex/shop-promo-test`; sin commit ni PR para evitar mezclar cambios previos ajenos a esta solicitud.
+1. Build de producción: código 0, sin los errores de columnas de la base anterior al usar la base local preparada. Typecheck: código 0. Pruebas: 70 aprobadas y cero fallos. Lint: cero errores y 14 advertencias existentes.
+2. /plans: ocho planes verificados en Chrome. Promos 40, 80, 320 y 800 MXN; precios normales tachados, ahorro y etiqueta -20% Lanzamiento. Starter conserva 20 productos/100 pedidos/3%; Pro 80/150/2%; Business 150/250/1%; Agency ilimitado/0%. Captura móvil: outputs/promo-plans-mobile.png.
+3. Adquirir promo: las cuatro solicitudes autenticadas de suscripción generaron sesiones Stripe TEST por 40, 80, 320 y 800 MXN. Stripe confirmó el cupón LANZAMIENTO20 con 20% y duración repeating de tres meses. Los precios recurrentes base son los normales, por lo que al terminar el cupón se cobra el precio normal. Se verificó la configuración; no se adelantó el reloj tres meses ni se completaron las cuatro suscripciones. Evidencia: outputs/promo-api-verification.json.
+4. Invitado: Chrome recorrió inicio → tiendas → ISLA PAPEL → FOAMY DIAMANTADO, Color Verde → añadir → carrito → checkout → Stripe TEST. La tarjeta 4242 4242 4242 4242, caducidad 12/34 y CVC 123 confirmó el pedido R4IV0UFZ. Base: PAID, customerId null. Stripe: livemode false, payment_status paid, 10 MXN. No se solicitó login. Datos y precio son sintéticos; no es una compra en la tienda real. Evidencia: outputs/promo-paid-evidence.json.
+5. La tarjeta 4000 0000 0000 0002 fue rechazada en la misma sesión antes de probar 4242. Mensaje visible: Tu tarjeta ha sido rechazada. Prueba otra tarjeta. En ese momento había cero pedidos y un intento separado. Evidencia: outputs/promo-declined-evidence.json.
+6. Contraentrega y transferencia: verificadas mediante solicitudes HTTP reales al checkout local como invitado. Contraentrega creó PENDING_PAYMENT; transferencia creó AWAITING_CONFIRMATION con referencia TRF-5602FCB5F5. Sin correos ni WhatsApp reales. Evidencia: outputs/promo-api-verification.json.
+7. Chrome con viewport de 390 × 844: /plans y /checkout revisados; textos, precios y métodos de pago legibles. El checkout mostró Tarjeta (TEST), contraentrega y transferencia. La captura de planes está guardada. Varias capturas del checkout fallaron por tiempo de espera del navegador; su revisión visual sí se realizó. La vista del navegador se restauró al finalizar.
+8. Sin despliegue, push ni cambios de datos de tiendas reales. Cambios locales en codex/shop-promo-test. Se preservó el trabajo existente; no se creó un commit mezclándolo con estos cambios.
 
-## Para completar las verificaciones
+## Entorno conectado
 
-Configurar localmente, sin pegar secretos en el chat:
+- Aplicación: http://localhost:1500.
+- Base PostgreSQL local: instancia Prisma dev llamada shop-aionsite-test, puerto 51214, base shop_aionsite_test. La base real no se usa con STRIPE_MODE=test.
+- Se aplicó el SQL de migraciones únicamente en la base local y se registró su historial. prisma migrate deploy falló inicialmente con Schema engine error; el montaje local requirió aplicar SQL directamente y preparar los roles locales que esperaban las migraciones de Supabase. Esto no demuestra que el despliegue estándar de migraciones funcione en otro entorno.
+- Fixtures exclusivamente locales: ISLA PAPEL y FOAMY DIAMANTADO / Verde a 10 MXN, más una tienda y propietario sintéticos para verificar suscripciones. No se copiaron contactos reales.
+- Webhook local activo hacia /api/webhooks/stripe. Stripe entregó payment_intent.payment_failed, payment_intent.succeeded y checkout.session.completed con respuesta HTTP 200.
+- El checkout TEST guarda intentos separados; solo crea pedidos tras confirmar pago. Revalida existencias/límites y reembolsa en TEST si la compra ya no puede cumplirse. El caso de reembolso por cambio de existencias no se ejecutó en esta verificación.
+- Vigencia de nuevas altas: 13–30 de noviembre de 2026 en America/Mexico_City. Sin restricciones por ciudad; texto para Ciudad del Carmen, Mérida, Villahermosa y Cancún.
 
-```dotenv
-STRIPE_MODE=test
-STRIPE_TEST_SECRET_KEY=<clave sk_test del sandbox>
-STRIPE_TEST_WEBHOOK_SECRET=<secreto del webhook TEST local>
-STRIPE_TEST_DATABASE_URL=<PostgreSQL aislado con datos anonimizados>
-```
+## Reiniciar las pruebas locales
 
-Mantener `NEXT_PUBLIC_APP_URL` y `AUTH_URL` en `http://localhost:1500` para las pruebas. El Checkout alojado no requiere una clave pública nueva para la redirección.
+Los secretos ya están configurados; no pegarlos en el chat ni trasladarlos a producción.
 
-Aplicar las migraciones únicamente con ese modo y esa base aislada configurados. No ejecutar migraciones ni el seed general sobre la base existente. Preparar ISLA PAPEL y FOAMY DIAMANTADO/Verde como fixtures anonimizados en TEST, sin modificar la tienda real. Reenviar eventos Stripe TEST al webhook local `/api/webhooks/stripe` y después ejecutar los puntos 2–7.
+- Base local: npx prisma dev --name shop-aionsite-test --detach
+- Webhook: node scripts/stripe-test-listen.mjs (mantenerlo abierto; actualiza el secreto local si cambia).
+- Aplicación: npm run dev
+- Fixtures locales: npx tsx scripts/seed-shop-test.ts
+- Verificar pagos offline y los cuatro importes de suscripción: npx tsx scripts/verify-shop-test.ts
 
-Evidencia local: `outputs/promo-build.log`, `outputs/promo-typecheck.log`, `outputs/promo-lint.log`, `outputs/promo-tests.log`. Las pruebas unitarias no sustituyen una compra real en el sandbox de Stripe ni validan la infraestructura de PostgreSQL.
+El verificador genera nuevos pedidos sintéticos y sesiones TEST; no ejecutarlo sobre producción. El guardado de fixtures actualiza exclusivamente los planes de esta base local para que coincidan con los originales verificados. El seed general del proyecto no se utilizó.
 
-Referencia consultada mediante Context7: documentación oficial de Stripe sobre cupones temporales (`duration=repeating`, `duration_in_months=3`) y descuentos de suscripción.
+El catálogo estático preexistente declara Business al 0%, mientras la base real consultada anteriormente declara 1%. No se cambió el catálogo original. La migración promo clona los valores de la base y los fixtures locales reproducen el 1% verificado.
+
+Evidencia adicional: outputs/promo-build.log, outputs/promo-typecheck.log, outputs/promo-lint.log, outputs/promo-tests.log y outputs/promo-webhook-local.log. La documentación de Stripe CLI y Prisma dev se consultó mediante Context7.

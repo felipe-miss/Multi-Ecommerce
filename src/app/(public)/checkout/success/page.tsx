@@ -84,7 +84,11 @@ export default async function CheckoutSuccessPage({
 
   const session = sessionId ? await retrieveCheckoutSession(sessionId) : null
   if (sessionId && !session) return <OrderNotFound />
-  if (session && isStripeTestMode()) await confirmTestCheckout(session)
+  if (session && isStripeTestMode()) {
+    // The webhook may be confirming the same session; if we lose the race, fall back to
+    // the "waiting for confirmation" view (with its retry link) instead of a 500.
+    await confirmTestCheckout(session).catch((error) => logger.warn("test-checkout-confirmation-deferred", { error: serializeError(error) }))
+  }
 
   // order_id links are only issued by the checkout API together with a signed token.
   const order = orderId && verifyOrderAccessToken(orderId, token)

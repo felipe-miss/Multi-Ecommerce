@@ -5,7 +5,7 @@ import { db } from "@/lib/db"
 import { confirmTestCheckout } from "@/lib/test-checkout"
 import { isStripeTestMode } from "@/lib/stripe-test-mode"
 import { stripe } from "@/lib/stripe"
-import { completeFullRefund, releaseOrderReservation } from "@/lib/payment-lifecycle"
+import { completeFullRefund, releaseOrderReservation, PAYMENT_TX_OPTIONS } from "@/lib/payment-lifecycle"
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-methods"
 import { sendOrderConfirmationEmail, sendSellerNewOrderEmail } from "@/lib/email"
 import { sendWhatsAppText } from "@/lib/whatsapp"
@@ -58,7 +58,7 @@ async function recordReservedCheckout(session: Stripe.Checkout.Session) {
       where: { id: order.payment.id },
       data: { stripePaymentIntentId: paymentIntentId, status: "SUCCEEDED" },
     })
-  })
+  }, PAYMENT_TX_OPTIONS)
   return true
 }
 
@@ -157,7 +157,7 @@ async function recordLegacyPaidCheckout(session: Stripe.Checkout.Session) {
           payment: { create: { storeId: metadata.storeId, stripePaymentIntentId: paymentIntentId, amount: total, currency: "mxn", platformFee: Math.round(total * commissionRate * 100) / 100, status: "SUCCEEDED" } },
         },
       })
-    })
+    }, PAYMENT_TX_OPTIONS)
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return
     throw error

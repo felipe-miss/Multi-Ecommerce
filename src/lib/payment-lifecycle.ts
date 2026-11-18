@@ -7,6 +7,11 @@ import { changeVariantStock, snapshotSelection } from "@/lib/variant-stock"
 export const STRIPE_CHECKOUT_TTL_SECONDS = 30 * 60
 export const RESERVATION_TTL_MS = 35 * 60 * 1_000
 
+// Webhooks, the success page and seller actions race on the same order/stock rows.
+// The loser waits on a row lock; Prisma's defaults (2s to start, 5s to run) turn that
+// wait into a failed confirmation even though the payment already succeeded.
+export const PAYMENT_TX_OPTIONS = { maxWait: 10_000, timeout: 15_000 } as const
+
 export async function releaseOrderReservation(orderId: string) {
   return db.$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } })
@@ -31,7 +36,7 @@ export async function releaseOrderReservation(orderId: string) {
     }
     await tx.payment.updateMany({ where: { orderId, status: "PENDING" }, data: { status: "FAILED" } })
     return true
-  })
+  }, PAYMENT_TX_OPTIONS)
 }
 
 export async function releaseExpiredOrderReservations(limit = 10) {
@@ -108,5 +113,5 @@ export async function completeFullRefund({
       await changeVariantStock(tx, item.productId, snapshotSelection(item.productSnapshot), item.quantity)
     }
     return true
-  })
+  }, PAYMENT_TX_OPTIONS)
 }

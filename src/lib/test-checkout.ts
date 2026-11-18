@@ -8,7 +8,7 @@ import { quoteCheckout } from "@/lib/checkout-quote"
 import { checkOrderLimit, getEffectivePlan } from "@/lib/plan-limits"
 import { toMinorUnits, fromMinorUnits } from "@/lib/money"
 import { normalizeCouponCode } from "@/lib/store-coupons"
-import { STRIPE_CHECKOUT_TTL_SECONDS } from "@/lib/payment-lifecycle"
+import { STRIPE_CHECKOUT_TTL_SECONDS, PAYMENT_TX_OPTIONS } from "@/lib/payment-lifecycle"
 import type { ProductVariantSelection } from "@/lib/product-variants"
 import { changeVariantStock } from "@/lib/variant-stock"
 
@@ -144,7 +144,7 @@ export async function confirmTestCheckout(session: Stripe.Checkout.Session) {
       } })
       await tx.testCheckoutDraft.update({ where: { id: draft.id }, data: { orderId: order.id, status: "PAID", stripeSessionId: session.id } })
       return order.id
-    })
+    }, PAYMENT_TX_OPTIONS)
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "TEST_CHECKOUT_UNAVAILABLE") throw error
     const claimed = await db.$transaction(async tx => {
@@ -152,7 +152,7 @@ export async function confirmTestCheckout(session: Stripe.Checkout.Session) {
       const draft = await tx.testCheckoutDraft.findUniqueOrThrow({ where: { id: draftId } })
       if (draft.orderId || draft.status === "REFUNDED") return draft
       return tx.testCheckoutDraft.update({ where: { id: draftId }, data: { status: "REFUNDING" } })
-    })
+    }, PAYMENT_TX_OPTIONS)
     if (claimed.orderId || claimed.status === "REFUNDED") return claimed.orderId
     // Stock/limits may change while paying. Refund the TEST payment instead of creating an invalid order.
     const saved = claimed.payload as unknown as DraftPayload
