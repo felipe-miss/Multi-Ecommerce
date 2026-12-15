@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import Image from "next/image"
 import { CheckCircle2, Package } from "lucide-react"
@@ -17,6 +18,14 @@ import { buildTransferReference } from "@/lib/transfer-details"
 import { OrderHashRedirect } from "@/components/orders/order-hash-redirect"
 import { PickupInfo } from "@/components/orders/pickup-info"
 import { DELIVERY_STATUS_LABELS, formatDeliveryMethodLabel, buildGoogleMapsSearchUrl } from "@/lib/delivery"
+
+export const metadata: Metadata = {
+  title: "Detalle del pedido",
+  robots: {
+    index: false,
+    follow: false,
+  },
+}
 
 type SearchParams = { id?: string; t?: string }
 

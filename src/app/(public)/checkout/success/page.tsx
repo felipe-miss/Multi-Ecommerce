@@ -15,6 +15,10 @@ import { PickupInfo } from "@/components/orders/pickup-info"
 
 const logger = createLogger("checkout-success")
 
+export const metadata: import("next").Metadata = {
+  title: { absolute: "Confirmación de compra | AionSite Shop" },
+}
+
 type SearchParams = {
   payment_method?: string
   order_id?: string

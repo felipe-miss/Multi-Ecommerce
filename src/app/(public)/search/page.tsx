@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { buildKeywords } from "@/lib/seo"
 import { SearchForm } from "@/components/public/search-form"
 import { normalizeVariantOptions } from "@/lib/product-variants"
+import { searchProducts as filterAndSortProducts } from "@/lib/product-search"
 
 export const metadata: Metadata = {
   title: "Productos",
@@ -22,7 +23,11 @@ export const metadata: Metadata = {
   },
 }
 
-type SearchParams = { q?: string; category?: string; min?: string; max?: string; minPrice?: string; maxPrice?: string; availability?: "available" | "out-of-stock"; page?: string }
+type SearchParam = string | string[] | undefined
+type SearchParams = { q?: SearchParam; category?: SearchParam; min?: SearchParam; max?: SearchParam; minPrice?: SearchParam; maxPrice?: SearchParam; availability?: SearchParam; page?: SearchParam; sort?: SearchParam }
+type NormalizedSearchParams = { q?: string; category?: string; min?: string; max?: string; minPrice?: string; maxPrice?: string; availability?: string; page?: string; sort?: string }
+
+function firstParam(value: SearchParam) { return Array.isArray(value) ? value[0] : value }
 
 function isProductAvailable(product: { manageStock: boolean; stock: number; variantOptions: unknown }) {
   if (!product.manageStock) return true
@@ -45,9 +50,9 @@ function parsePrice(value?: string) {
 }
 
 async function searchProducts(params: SearchParams) {
-  const page = Number.isSafeInteger(Number(params.page)) && Number(params.page) > 0 ? Number(params.page) : 1
+  const requestedPage = Number(firstParam(params.page))
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   const take = 24
-  const skip = (page - 1) * take
 
   const where: Record<string, unknown> = {
     status: "ACTIVE",
@@ -55,15 +60,16 @@ async function searchProducts(params: SearchParams) {
     store: { isActive: true, deletedAt: null },
   }
 
-  if (params.q) where.name = { contains: params.q, mode: "insensitive" }
-  if (params.category) where.category = { OR: [{ slug: params.category }, { parent: { slug: params.category } }] }
-  const min = parsePrice(params.minPrice ?? params.min)
-  const max = parsePrice(params.maxPrice ?? params.max)
+  const query = firstParam(params.q)
+  const category = firstParam(params.category)
+  if (category) where.category = { OR: [{ slug: category }, { parent: { slug: category } }] }
+  const min = parsePrice(firstParam(params.minPrice) ?? firstParam(params.min))
+  const max = parsePrice(firstParam(params.maxPrice) ?? firstParam(params.max))
   if (min !== undefined || max !== undefined) {
     where.price = { ...(min !== undefined ? { gte: min } : {}), ...(max !== undefined ? { lte: max } : {}) }
   }
 
-  const availabilityFilter = params.availability
+  const availabilityFilter = firstParam(params.availability)
   const shouldFilterAvailability = availabilityFilter === "available" || availabilityFilter === "out-of-stock"
   const availabilityWhere = shouldFilterAvailability ? { ...where } : where
 
@@ -72,13 +78,16 @@ async function searchProducts(params: SearchParams) {
       include: { store: { select: { name: true, primaryColor: true, slug: true } }, category: true },
       orderBy: { createdAt: "desc" },
     })
-  const filteredProducts = shouldFilterAvailability
+  const availableProducts = shouldFilterAvailability
     ? allProducts.filter((product) => isProductAvailable(product) === (availabilityFilter === "available"))
     : allProducts
-  const products = filteredProducts.slice(skip, skip + take)
-  const total = filteredProducts.length
+  const sortedProducts = filterAndSortProducts(availableProducts, query, firstParam(params.sort))
+  const total = sortedProducts.length
+  const pages = Math.ceil(total / take)
+  const currentPage = pages ? Math.min(page, pages) : 1
+  const products = sortedProducts.slice((currentPage - 1) * take, currentPage * take)
 
-  return { products, total, page, pages: Math.ceil(total / take) }
+  return { products, total, page: currentPage, pages }
 }
 
 async function getCategories() {
@@ -113,24 +122,31 @@ async function getCategories() {
 
 function buildUrl(params: SearchParams) {
   const p = Object.fromEntries(
-    Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+    Object.entries(params).map(([key, value]) => [key, firstParam(value)]).filter(([, v]) => v !== undefined && v !== "")
   ) as Record<string, string>
   const qs = new URLSearchParams(p).toString()
   return `/search${qs ? `?${qs}` : ""}`
 }
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const params = await searchParams
+  const rawParams = await searchParams
+  const params: NormalizedSearchParams = Object.fromEntries(Object.entries(rawParams).map(([key, value]) => [key, firstParam(value)]))
   const [{ products, total, page, pages }, categories] = await Promise.all([
     searchProducts(params),
     getCategories(),
   ])
 
-  const activeCategory = categories.find((category) => category.slug === params.category)
+  params.q = params.q?.trim()
+  const query = params.q
+  const category = firstParam(params.category)
+  const availability = firstParam(params.availability)
+  const minPrice = firstParam(params.minPrice) ?? firstParam(params.min)
+  const maxPrice = firstParam(params.maxPrice) ?? firstParam(params.max)
+  const activeCategory = categories.find((item) => item.slug === category)
 
   return <div className="container mx-auto max-w-6xl px-4 py-6 md:py-8">
     <h1 className="mb-5 text-3xl font-semibold">Buscar productos</h1>
-    <SearchForm key={JSON.stringify(params)} initialParams={params} categories={categories.map((category) => ({ slug: category.slug, name: category.name }))} />
+    <SearchForm key={JSON.stringify({ ...params, page: undefined })} initialParams={{ q: query, category, availability: availability === "available" || availability === "out-of-stock" ? availability : undefined, minPrice, maxPrice, sort: firstParam(params.sort), page: firstParam(params.page) }} categories={categories.map((item) => ({ slug: item.slug, name: item.name }))} />
     <section aria-labelledby="results-heading" className="mt-6">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h2 id="results-heading" className="text-xl font-semibold">{params.q ? `Resultados para “${params.q}”` : params.category ? `Productos de ${activeCategory?.name ?? params.category}` : params.availability || params.minPrice || params.maxPrice || params.min || params.max ? "Productos filtrados" : "Todos los productos"}</h2><p className="mt-1 text-sm text-muted-foreground" role="status">{plural(total, "producto")}</p></div>{Object.values(params).some(Boolean) && <Link href="/search" className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm underline underline-offset-4">Limpiar filtros</Link>}</div>
       <div className="mb-4 flex flex-wrap gap-2">

@@ -53,21 +53,21 @@ export default async function StoreLayout({
                   className="h-full w-full object-cover"
                 />
               </div>
-              <span className="text-sm font-semibold group-hover:text-primary transition-colors">{store.name}</span>
+              <span className="line-clamp-1 text-sm font-semibold group-hover:text-primary transition-colors">{store.name}</span>
             </Link>
 
             {store.stripeOnboarded && store.stripePaymentsEnabled && (
-              <Badge variant="outline" className="text-xs h-6 rounded-full">
+              <Badge variant="outline" className="hidden h-6 whitespace-nowrap rounded-full text-xs md:inline-flex">
                 {PAYMENT_METHOD_LABELS.STRIPE}
               </Badge>
             )}
             {store.cashOnDeliveryEnabled && (
-              <Badge variant="outline" className="text-xs h-6 rounded-full">
+              <Badge variant="outline" className="hidden h-6 whitespace-nowrap rounded-full text-xs md:inline-flex">
                 {PAYMENT_METHOD_LABELS.CASH_ON_DELIVERY}
               </Badge>
             )}
             {store.transferEnabled && (
-              <Badge variant="outline" className="text-xs h-6 rounded-full">
+              <Badge variant="outline" className="hidden h-6 whitespace-nowrap rounded-full text-xs md:inline-flex">
                 {PAYMENT_METHOD_LABELS.TRANSFER}
               </Badge>
             )}

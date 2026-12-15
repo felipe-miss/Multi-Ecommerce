@@ -4,10 +4,14 @@ import Image from "next/image"
 import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { formatPrice } from "@/lib/utils"
+import { plural } from "@/lib/plural"
 import { DEFAULT_PRODUCT_IMAGE } from "@/lib/placeholders"
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-methods"
-import { formatVariantSelection } from "@/lib/product-variants"
 import { ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/order-status"
+import { buildOrderPath } from "@/lib/order-access"
+import { getBuyerOrderSummary } from "@/lib/buyer-order-summary"
+
+export const metadata = { title: "Mis pedidos", robots: { index: false, follow: false } }
 
 const statusConfig: Record<OrderStatus, { label: string; className: string }> = {
   PENDING_PAYMENT: { label: ORDER_STATUS_LABELS.PENDING_PAYMENT, className: "bg-yellow-100 text-yellow-800" },
@@ -33,30 +37,44 @@ export default async function AccountOrdersPage() {
         include: { product: { select: { name: true, images: true } } },
         take: 3,
       },
+      _count: { select: { items: true } },
+      delivery: { select: { method: true } },
     },
     orderBy: { createdAt: "desc" },
   })
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-3xl">
-      <h1 className="text-2xl font-bold mb-6">Mis Pedidos</h1>
+      <h1 className="text-2xl font-bold mb-6">Mis pedidos</h1>
 
       {orders.length === 0 ? (
         <div className="text-center py-16 text-muted-foreground">
-          <p className="mb-4">No tienes pedidos aun.</p>
-          <Link href="/" className="text-primary underline underline-offset-4">
-            Explorar tiendas
+          <p className="mb-4">No tienes pedidos aún.</p>
+          <Link href="/search" className="text-primary underline underline-offset-4">
+            Explorar productos
           </Link>
         </div>
       ) : (
         <div className="space-y-4">
           {orders.map((order) => {
             const cfg = statusConfig[order.status]
+            const summary = getBuyerOrderSummary({
+              status: order.status,
+              paymentMethod: order.paymentMethod,
+              deliveryMethod: order.delivery?.method,
+              itemCount: order._count.items,
+              items: order.items.map((item) => ({
+                quantity: item.quantity,
+                productName: item.product.name,
+                productSnapshot: item.productSnapshot,
+              })),
+            })
+            const orderReference = `#${order.id.slice(-8).toUpperCase()}`
             return (
               <div key={order.id} className="border rounded-lg p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2 flex-wrap">
                   <div>
-                    <p className="font-mono text-sm font-semibold">#{order.id.slice(-8).toUpperCase()}</p>
+                    <p className="font-mono text-sm font-semibold">{orderReference}</p>
                     <p className="text-xs text-muted-foreground">
                       {new Date(order.createdAt).toLocaleDateString("es-MX", {
                         day: "2-digit",
@@ -75,11 +93,22 @@ export default async function AccountOrdersPage() {
                     </p>
                     {order.paymentMethod === "TRANSFER" && order.transferCode && (
                       <p className="text-xs text-muted-foreground mt-0.5 font-mono">
-                        Codigo {order.transferCode}
+                        Código {order.transferCode}
                       </p>
                     )}
                     <p className="text-sm font-semibold mt-1">{formatPrice(order.total)}</p>
                   </div>
+                </div>
+
+                <div className="space-y-1 text-sm">
+                  {order.items.length > 0 && (
+                    <p>
+                      {summary.firstProductName} · {summary.firstProductQuantity} {summary.firstProductQuantity === 1 ? "pieza" : "piezas"}
+                      {summary.firstProductVariant ? ` · ${summary.firstProductVariant}` : ""}
+                    </p>
+                  )}
+                  {summary.additionalProductCount > 0 && <p className="text-muted-foreground">y {plural(summary.additionalProductCount, "producto")} más</p>}
+                  {summary.nextStep && <p className="text-muted-foreground">{summary.nextStep}</p>}
                 </div>
 
                 <div className="flex gap-2 overflow-x-auto pb-1">
@@ -88,23 +117,18 @@ export default async function AccountOrdersPage() {
                       <div className="h-12 w-12 rounded-md bg-muted overflow-hidden">
                         <Image
                           src={item.product.images[0] || DEFAULT_PRODUCT_IMAGE}
-                          alt={item.product.images[0] ? item.product.name : `Imagen generica de ${item.product.name}`}
+                          alt={item.product.images[0] ? item.product.name : `Imagen genérica de ${item.product.name}`}
                           width={48}
                           height={48}
                           className="h-full w-full object-cover"
                         />
                       </div>
-                      {(() => {
-                        const snapshot = item.productSnapshot as { selectedOptions?: Array<{ name: string; value: string }> }
-                        return snapshot.selectedOptions?.length ? (
-                          <p className="mt-1 w-12 text-[10px] leading-tight text-muted-foreground">
-                            {formatVariantSelection(snapshot.selectedOptions)}
-                          </p>
-                        ) : null
-                      })()}
                     </div>
                   ))}
                 </div>
+                <Link href={buildOrderPath(order.id)} aria-label={`Ver pedido ${orderReference}`} className="inline-flex min-h-11 items-center text-primary underline underline-offset-4">
+                  Ver pedido
+                </Link>
               </div>
             )
           })}

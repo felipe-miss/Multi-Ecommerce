@@ -3,10 +3,9 @@ import { StoreFulfillmentInfo } from "@/components/public/store-fulfillment"
 import { notFound } from "next/navigation"
 import Image from "next/image"
 import Link from "next/link"
-import { Package, Clock, ChevronLeft, ChevronRight, Share2, Heart } from "lucide-react"
+import { Package, ChevronLeft, ChevronRight, Store, Truck } from "lucide-react"
 import { db } from "@/lib/db"
 import { Badge } from "@/components/ui/badge"
-import { Button } from "@/components/ui/button"
 import { ProductCard } from "@/components/products/product-card"
 import { DEFAULT_SHOP_BANNER, DEFAULT_SHOP_ICON } from "@/lib/placeholders"
 import { buildKeywords } from "@/lib/seo"
@@ -14,10 +13,13 @@ import { breadcrumbJsonLd, jsonLdScript } from "@/lib/seo-jsonld"
 import { VerifiedBadge } from "@/components/public/verified-badge"
 import type { Metadata } from "next"
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-methods"
+import { isLocalDeliveryConfigured } from "@/lib/delivery"
+import { clampPage, firstParam, getPageWindow, parsePageParam } from "@/lib/pagination"
+import { ShareStoreButton } from "@/components/public/share-store-button"
 import { cache } from "react"
 
 type Params = { storeSlug: string }
-type SearchParams = { category?: string; page?: string }
+type SearchParams = { category?: string | string[]; page?: string | string[] }
 
 const getStore = cache(async (slug: string) => {
   return db.store.findFirst({
@@ -49,7 +51,9 @@ export async function generateMetadata({
   searchParams: Promise<SearchParams>
 }): Promise<Metadata> {
   const { storeSlug } = await params
-  const { category, page } = await searchParams
+  const { category: categoryParam, page: pageParam } = await searchParams
+  const category = firstParam(categoryParam)
+  const page = firstParam(pageParam)
   const store = await getStore(storeSlug)
   if (!store) return { title: "Tienda no encontrada" }
   const location = store.city ? [store.city.name, store.city.state].filter(Boolean).join(", ") : ""
@@ -76,7 +80,6 @@ export async function generateMetadata({
 
 async function getStoreProducts(storeId: string, categorySlug?: string, page = 1) {
   const take = 24
-  const skip = (page - 1) * take
   const where = {
     storeId,
     status: "ACTIVE" as const,
@@ -84,17 +87,17 @@ async function getStoreProducts(storeId: string, categorySlug?: string, page = 1
     store: { isActive: true, deletedAt: null },
     ...(categorySlug ? { category: { slug: categorySlug } } : {}),
   }
-  const [products, total] = await Promise.all([
-    db.product.findMany({
+  const total = await db.product.count({ where })
+  const pages = Math.max(1, Math.ceil(total / take))
+  const currentPage = clampPage(page, pages)
+  const products = await db.product.findMany({
       where,
       include: { store: { select: { name: true, slug: true, primaryColor: true } }, category: true },
       orderBy: { createdAt: "desc" },
       take,
-      skip,
-    }),
-    db.product.count({ where }),
-  ])
-  return { products, total, pages: Math.ceil(total / take) }
+      skip: (currentPage - 1) * take,
+    })
+  return { products, total, pages, currentPage }
 }
 
 async function getStoreCategories(storeId: string) {
@@ -114,17 +117,18 @@ export default async function StorePage({
   searchParams: Promise<SearchParams>
 }) {
   const { storeSlug } = await params
-  const { category, page } = await searchParams
+  const { category: categoryParam, page: pageParam } = await searchParams
+  const category = firstParam(categoryParam)
+  const page = parsePageParam(pageParam)
 
   const store = await getStore(storeSlug)
   if (!store) notFound()
 
-  const [{ products, total, pages }, categories] = await Promise.all([
-    getStoreProducts(store.id, category, Number(page ?? 1)),
+  const [{ products, total, pages, currentPage }, categories] = await Promise.all([
+    getStoreProducts(store.id, category, page),
     getStoreCategories(store.id),
   ])
 
-  const currentPage = Number(page ?? 1)
   const breadcrumbs = breadcrumbJsonLd([
     { name: "Inicio", url: "https://shop.aionsite.com.mx" },
     { name: store.name, url: `https://shop.aionsite.com.mx/${store.slug}` },
@@ -194,20 +198,21 @@ export default async function StorePage({
                         {plural(store._count.products, "producto")}
                       </span>
                       <span className="flex items-center gap-1.5">
-                        <Clock className="h-4 w-4" />
-                        Entrega rápida
+                        <Store className="h-4 w-4" />
+                        Recoge en tienda
                       </span>
+                      {isLocalDeliveryConfigured(store) && (
+                        <span className="flex items-center gap-1.5">
+                          <Truck className="h-4 w-4" />
+                          Entrega a domicilio
+                        </span>
+                      )}
                     </div>
                   </div>
                   
                   {/* Actions */}
-                  <div className="hidden md:flex items-center gap-2">
-                    <Button variant="outline" size="icon" className="rounded-full">
-                      <Heart className="h-4 w-4" />
-                    </Button>
-                    <Button variant="outline" size="icon" className="rounded-full">
-                      <Share2 className="h-4 w-4" />
-                    </Button>
+                  <div className="flex items-center gap-2">
+                    <ShareStoreButton />
                   </div>
                 </div>
                 
@@ -270,7 +275,8 @@ export default async function StorePage({
             <div className="mb-6 flex items-center justify-between">
               <p className="text-sm text-muted-foreground">
                 Mostrando <span className="font-medium text-foreground">{products.length}</span> de{" "}
-                <span className="font-medium text-foreground">{total}</span> productos
+                <span className="font-medium text-foreground">{total}</span>{" "}
+                {total === 1 ? "producto" : "productos"}
               </p>
             </div>
             
@@ -282,20 +288,25 @@ export default async function StorePage({
 
             {/* Pagination */}
             {pages > 1 && (
-              <div className="flex justify-center items-center gap-2 mt-12 pb-8">
+              <nav aria-label="Paginación de productos" className="flex flex-wrap justify-center items-center gap-2 mt-12 pb-8">
                 {currentPage > 1 && (
                   <Link
                     href={`/${storeSlug}?${new URLSearchParams({
                       ...(category ? { category } : {}),
                       page: String(currentPage - 1),
                     })}`}
-                    className="h-10 w-10 flex items-center justify-center rounded-full border border-border/50 hover:bg-accent transition-colors"
+                    aria-label="Página anterior"
+                    className="h-11 w-11 flex items-center justify-center rounded-full border border-border/50 hover:bg-accent transition-colors"
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </Link>
                 )}
                 
-                {Array.from({ length: pages }, (_, i) => i + 1).map((p) => {
+                {getPageWindow(currentPage, pages).map((item, index) => {
+                  if (item === "ellipsis") {
+                    return <span key={`ellipsis-${index}`} aria-hidden="true" className="flex h-11 w-11 items-center justify-center">…</span>
+                  }
+                  const p = item
                   const params = new URLSearchParams()
                   if (category) params.set("category", category)
                   if (p > 1) params.set("page", String(p))
@@ -303,7 +314,9 @@ export default async function StorePage({
                     <Link
                       key={p}
                       href={`/${storeSlug}${params.size ? `?${params}` : ""}`}
-                      className={`h-10 w-10 flex items-center justify-center rounded-full text-sm font-medium transition-all duration-200 ${
+                      aria-current={p === currentPage ? "page" : undefined}
+                      aria-label={`Página ${p}`}
+                      className={`h-11 w-11 flex items-center justify-center rounded-full text-sm font-medium transition-all duration-200 ${
                         p === currentPage
                           ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
                           : "border border-border/50 hover:bg-accent"
@@ -320,12 +333,13 @@ export default async function StorePage({
                       ...(category ? { category } : {}),
                       page: String(currentPage + 1),
                     })}`}
-                    className="h-10 w-10 flex items-center justify-center rounded-full border border-border/50 hover:bg-accent transition-colors"
+                    aria-label="Página siguiente"
+                    className="h-11 w-11 flex items-center justify-center rounded-full border border-border/50 hover:bg-accent transition-colors"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </Link>
                 )}
-              </div>
+              </nav>
             )}
           </>
         )}
