@@ -28,7 +28,7 @@ export function validateCartLines(lines: CartLineInput[], products: CartProductR
 
 export type CartSyncSummary = { removed: string[]; soldOut: string[]; reduced: string[]; repriced: string[] }
 
-export function applyCartVerdicts<T extends { id: string; name: string; price: number; quantity: number; storeName: string }>(items: T[], verdicts: CartLineVerdict[]) {
+export function applyCartVerdicts<T extends { id: string; name: string; price: number; quantity: number; storeName: string; maxQuantity?: number }>(items: T[], verdicts: CartLineVerdict[]) {
   const byId = new Map(verdicts.map((verdict) => [verdict.id, verdict]))
   const summary: CartSyncSummary = { removed: [], soldOut: [], reduced: [], repriced: [] }
   const next: T[] = []
@@ -39,7 +39,7 @@ export function applyCartVerdicts<T extends { id: string; name: string; price: n
     if (verdict.maxQuantity < 1) { summary.soldOut.push(verdict.name); continue }
     if (item.quantity > verdict.maxQuantity) summary.reduced.push(verdict.name)
     if (Math.round(item.price * 100) !== Math.round(verdict.price * 100)) summary.repriced.push(verdict.name)
-    next.push({ ...item, name: verdict.name, price: verdict.price, storeName: verdict.storeName, quantity: Math.min(item.quantity, verdict.maxQuantity) })
+    next.push({ ...item, name: verdict.name, price: verdict.price, storeName: verdict.storeName, maxQuantity: verdict.maxQuantity, quantity: Math.min(item.quantity, verdict.maxQuantity) })
   }
   return { items: next, summary }
 }

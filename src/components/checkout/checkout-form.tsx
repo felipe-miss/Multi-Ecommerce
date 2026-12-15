@@ -3,11 +3,11 @@
 import { StoreFulfillmentInfo, type StoreFulfillment } from "@/components/public/store-fulfillment"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { useForm } from "react-hook-form"
+import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useSession } from "next-auth/react"
 import { z } from "zod"
-import { checkoutCustomerSchema } from "@/lib/checkout-customer"
+import { buildCheckoutBlockedReason, checkoutCustomerSchema } from "@/lib/checkout-customer"
 import { toast } from "sonner"
 import Image from "next/image"
 import Link from "next/link"
@@ -119,11 +119,13 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
     register,
     handleSubmit,
     reset,
-    formState: { errors, isValid },
+    control,
+    formState: { errors, isValid, touchedFields },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
     mode: "onChange",
   })
+  const customerValues = useWatch({ control })
 
   useEffect(() => {
     if (status !== "authenticated" || profilePrefilled.current) return
@@ -282,11 +284,12 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
   const normalizedCoupon = couponCode.trim().toUpperCase().replace(/\s+/g, "-")
   const couponPending = normalizedCoupon !== requestedCoupon
   const finalTotal = quote?.total ?? checkoutTotal + deliveryFee
-  const blockedReason = optionsLoading || profileLoading ? "Estamos cargando los datos de tu compra." : !hasAnyPayment ? "Esta tienda no tiene métodos de pago disponibles." : !isValid ? "Completa nombre, correo, teléfono y ciudad para continuar." : !deliveryReady ? "Selecciona una ubicación válida y revisa la entrega local." : couponPending ? "Aplica o elimina el cupón antes de confirmar." : couponError ? "El cupón no aplica. Corrígelo o quítalo para confirmar." : !quote ? quoteError ?? "Estamos calculando el total de tu compra." : ""
+  const customerBlockedReason = buildCheckoutBlockedReason(customerValues)
+  const blockedReason = optionsLoading || profileLoading ? "Estamos cargando los datos de tu compra." : !hasAnyPayment ? "Esta tienda no tiene métodos de pago disponibles." : !isValid ? customerBlockedReason || "Revisa tus datos antes de continuar." : !deliveryReady ? "Selecciona una ubicación válida y revisa la entrega local." : couponPending ? "Aplica o elimina el cupón antes de confirmar." : couponError ? "El cupón no aplica. Corrígelo o quítalo para confirmar." : !quote ? quoteError ?? "Estamos calculando el total de tu compra." : ""
   const canSubmit = !loading && !blockedReason && Boolean(quote)
-  const actionLabel = loading ? "Procesando…" : selectedPaymentMethod === "TRANSFER" ? "Generar referencia" : selectedPaymentMethod === "STRIPE" ? storeOptions?.stripeTestMode ? "Pagar con tarjeta (TEST)" : "Pagar con Stripe" : "Confirmar pedido"
+  const actionLabel = loading ? "Procesando…" : selectedPaymentMethod === "TRANSFER" ? "Generar referencia" : selectedPaymentMethod === "STRIPE" ? storeOptions?.stripeTestMode ? "Pagar con tarjeta (TEST)" : "Pagar con tarjeta" : "Confirmar pedido"
   function applyCoupon() { setRequestedCoupon(normalizedCoupon); setRevision((value) => value + 1) }
-  const priceBreakdown = <dl className="space-y-2 text-sm tabular-nums"><div className="flex justify-between gap-3"><dt>Productos</dt><dd>{formatPrice(quote?.subtotal ?? checkoutTotal)}</dd></div>{Boolean(quote?.discountAmount) && <div className="flex justify-between gap-3"><dt>Descuento ({quote?.couponCode})</dt><dd>−{formatPrice(quote?.discountAmount ?? 0)}</dd></div>}<div className="flex justify-between gap-3"><dt>{deliveryMethod === "PICKUP" ? "Recogida" : "Envío local"}</dt><dd>{deliveryMethod === "PICKUP" ? "Sin costo" : storeOptions?.deliveryFee == null ? "Sin configurar" : formatPrice(quote?.shippingFee ?? deliveryFee)}</dd></div><div className="flex justify-between gap-3 border-t pt-3 text-lg font-semibold"><dt>Total</dt><dd>{quote ? formatPrice(finalTotal) : "Calculando…"}</dd></div></dl>
+  const priceBreakdown = <dl className="space-y-2 text-sm tabular-nums"><div className="flex justify-between gap-3"><dt>Productos</dt><dd>{formatPrice(quote?.subtotal ?? checkoutTotal)}</dd></div>{Boolean(quote?.discountAmount) && <div className="flex justify-between gap-3"><dt>Descuento ({quote?.couponCode})</dt><dd>−{formatPrice(quote?.discountAmount ?? 0)}</dd></div>}<div className="flex justify-between gap-3"><dt>{deliveryMethod === "PICKUP" ? "Recogida" : "Envío local"}</dt><dd>{deliveryMethod === "PICKUP" ? "Sin costo" : storeOptions?.deliveryFee == null ? "No disponible" : formatPrice(quote?.shippingFee ?? deliveryFee)}</dd></div><div className="flex justify-between gap-3 border-t pt-3 text-lg font-semibold"><dt>Total</dt><dd>{quote ? formatPrice(finalTotal) : "Calculando…"}</dd></div></dl>
 
   if (!mounted || !items.length) return null
   if (!checkoutStoreId) return <div className="container mx-auto max-w-2xl px-4 py-12"><h1 className="text-3xl font-semibold">Elige una tienda</h1><p className="my-4">Cada tienda procesa su pedido por separado. Tus demás productos seguirán guardados.</p><Button asChild><Link href="/cart">Elegir tienda en el carrito</Link></Button></div>
@@ -294,7 +297,7 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
     <CartSync />
     <Link href="/cart" className="mb-3 inline-flex min-h-11 items-center text-sm underline underline-offset-4">Volver al carrito</Link>
     <h1 className="mb-2 text-3xl font-semibold">Finalizar compra</h1>
-    <p className="mb-6 text-sm text-muted-foreground">Compra como invitado. {hasPendingItems ? "Los productos de otras tiendas seguirán guardados." : "Revisa tus productos y elige cómo recibirlos."}</p>
+    <p className="mb-6 text-sm text-muted-foreground">{status === "unauthenticated" ? "Compra como invitado. " : ""}{hasPendingItems ? "Los productos de otras tiendas seguirán guardados." : "Revisa tus productos y elige cómo recibirlos."}</p>
     <form id="checkout-form" onFocusCapture={(event) => { const target = event.target; requestAnimationFrame(() => { if (!(target instanceof HTMLElement) || !window.matchMedia("(max-width: 1023px)").matches || actionBarRef.current?.contains(target)) return; const bounds = target.getBoundingClientRect(); const barTop = actionBarRef.current?.getBoundingClientRect().top ?? window.innerHeight; if (bounds.bottom > barTop - 16 || bounds.top < 80) target.scrollIntoView({ block: "center", behavior: "instant" }); }) }} noValidate onSubmit={(event) => { void handleSubmit(onSubmit)(event) }} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <aside aria-label="Resumen del pedido" className="rounded-xl border bg-card p-4 lg:col-start-2 lg:row-start-1 lg:sticky lg:top-24 lg:p-5">
         <h2 className="text-lg font-semibold">{checkoutStoreName}</h2><p className="mt-1 text-sm text-muted-foreground">{plural(checkoutItems.reduce((sum, item) => sum + item.quantity, 0), "producto")}</p>
@@ -304,12 +307,12 @@ export default function CheckoutForm({ storeId }: { storeId: string | null }) {
       </aside>
       <div className="space-y-6 rounded-xl bg-card p-4 lg:col-start-1 lg:row-start-1 lg:p-6">
         <section aria-labelledby="customer-heading"><h2 id="customer-heading" className="mb-4 text-xl font-semibold">Tus datos</h2><div className="grid grid-cols-2 gap-4">
-          {([{ name: "fullName", label: "Nombre completo", autoComplete: "name", type: "text" }, { name: "email", label: "Correo electrónico", autoComplete: "email", type: "email" }, { name: "phone", label: "Teléfono", autoComplete: "tel", type: "tel" }, { name: "city", label: "Ciudad", autoComplete: "address-level2", type: "text" }] as const).map((field) => <div key={field.name} className={field.name === "phone" || field.name === "city" ? "space-y-1" : "col-span-2 space-y-1"}><Label htmlFor={field.name}>{field.label}</Label><Input id={field.name} type={field.type} autoComplete={field.autoComplete} className="h-11" readOnly={field.name === "email" && status === "authenticated"} {...register(field.name)} aria-required="true" aria-invalid={Boolean(errors[field.name])} aria-describedby={errors[field.name] ? field.name + "-error" : undefined} />{errors[field.name] && <p id={field.name + "-error"} role="alert" className="text-sm text-destructive">{errors[field.name]?.message}</p>}</div>)}
+          {([{ name: "fullName", label: "Nombre completo", autoComplete: "name", type: "text" }, { name: "email", label: "Correo electrónico", autoComplete: "email", type: "email" }, { name: "phone", label: "Teléfono", autoComplete: "tel", type: "tel" }, { name: "city", label: "Ciudad", autoComplete: "address-level2", type: "text" }] as const).map((field) => { const fieldError = touchedFields[field.name] ? errors[field.name] : undefined; const describedBy = [field.name === "phone" ? "phone-hint" : undefined, fieldError ? field.name + "-error" : undefined].filter(Boolean).join(" ") || undefined; return <div key={field.name} className={field.name === "phone" || field.name === "city" ? "space-y-1" : "col-span-2 space-y-1"}><Label htmlFor={field.name}>{field.label}</Label><Input id={field.name} type={field.type} inputMode={field.name === "phone" ? "tel" : undefined} autoComplete={field.autoComplete} className="h-11" readOnly={field.name === "email" && status === "authenticated"} {...register(field.name)} aria-required="true" aria-invalid={Boolean(fieldError)} aria-describedby={describedBy} />{field.name === "phone" && <p id="phone-hint" className="text-sm text-muted-foreground">10 dígitos, con lada</p>}{fieldError && <p id={field.name + "-error"} role="alert" className="text-sm text-destructive">{fieldError.message}</p>}</div> })}
           <div className="col-span-2 space-y-1"><Label htmlFor="customer-notes">Notas (opcional)</Label><Input id="customer-notes" className="h-11" {...register("notes")} /></div>
         </div></section>
         <Separator />
         <fieldset><legend className="mb-3 text-xl font-semibold">Entrega</legend><div className="divide-y">{DELIVERY_METHODS.map((method) => { const unavailable = method === "LOCAL_DELIVERY" && !localDeliveryAvailable; return <label key={method} className={unavailable ? "flex min-h-14 cursor-not-allowed items-center gap-3 py-3 text-muted-foreground" : "flex min-h-14 cursor-pointer items-center gap-3 py-3"}><input type="radio" name="delivery-method" value={method} checked={deliveryMethod === method} disabled={unavailable} aria-describedby={unavailable ? "local-delivery-unavailable" : undefined} onChange={() => setDeliveryMethod(method)} className="h-5 w-5 accent-primary" /><span className="flex-1 font-medium">{DELIVERY_METHOD_LABELS[method]}</span><span id={unavailable ? "local-delivery-unavailable" : undefined} className="text-sm">{method === "PICKUP" ? "Sin costo" : optionsLoading ? "Consultando…" : unavailable ? "Esta tienda no hace entregas a domicilio" : formatPrice(storeOptions?.deliveryFee ?? 0)}</span></label> })}</div>
-          <div className="mt-3">{optionsLoading ? <p role="status" className="text-sm">Consultando datos de entrega…</p> : deliveryMethod === "PICKUP" ? <StoreFulfillmentInfo store={storeOptions ?? {}} pickup plain /> : <div className="space-y-4"><StoreFulfillmentInfo store={storeOptions ?? {}} plain />{storeOptions?.latitude != null && storeOptions.longitude != null ? <DeliveryLocationPicker storeCenter={{ lat: storeOptions.latitude, lng: storeOptions.longitude }} value={deliveryLocation} onChange={setDeliveryLocation} disabled={loading} showErrorDetails={showMapsErrorDetails} /> : <p role="status">La tienda aún no configura su ubicación para entrega local.</p>}</div>}</div>
+          <div className="mt-3">{optionsLoading ? <p role="status" className="text-sm">Consultando datos de entrega…</p> : deliveryMethod === "PICKUP" ? <StoreFulfillmentInfo store={storeOptions ?? {}} pickup plain /> : <div className="space-y-4"><StoreFulfillmentInfo store={storeOptions ?? {}} plain />{storeOptions?.latitude != null && storeOptions.longitude != null ? <DeliveryLocationPicker storeCenter={{ lat: storeOptions.latitude, lng: storeOptions.longitude }} value={deliveryLocation} onChange={setDeliveryLocation} disabled={loading} showErrorDetails={showMapsErrorDetails} /> : <p role="status">Esta tienda no ofrece entrega a domicilio por ahora. Elige recoger en tienda.</p>}</div>}</div>
         </fieldset>
         <Separator />
         <fieldset><legend className="mb-3 text-xl font-semibold">Pago</legend>{optionsLoading ? <p role="status">Cargando métodos de pago…</p> : <div className="divide-y">{availablePaymentMethods.map((method) => <label key={method} className="flex min-h-14 cursor-pointer items-start gap-3 py-3"><input type="radio" className="mt-1 h-5 w-5 shrink-0 accent-primary" name="payment-method" value={method} checked={selectedPaymentMethod === method} onChange={() => setPaymentMethod(method)} /><span><span className="block font-medium">{method === "STRIPE" ? stripeCard.label : PAYMENT_METHOD_CARDS[method].label}</span><span className="text-sm text-muted-foreground">{method === "CASH_ON_DELIVERY" ? "Pagas al recibir tu pedido." : method === "STRIPE" ? stripeCard.description : PAYMENT_METHOD_CARDS[method].description}</span></span></label>)}</div>}</fieldset>

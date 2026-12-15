@@ -74,6 +74,14 @@ Pruebas unitarias: 70/70. Detector de diseño (CLI): 0 hallazgos. Overlay en nav
 - Pruebas: 91/91 (nuevas: `variant-stock.test.ts`, `cart-validation.test.ts`). Capturas 17–18.
 - **Bloqueo ajeno:** otra sesión añadió columnas Stripe al schema y la migración `20261113000000_stripe_seller_flows`, no aplicada en la base TEST local; `/api/stores` y la ficha de producto responden 500. La UI del checkout se verificó simulando solo la respuesta de `/api/stores` con los datos reales de la tienda.
 
+### Estado de los P2 (2026-12-15, implementados por Codex CLI y revisados, sin commit)
+
+- **P2-13 cantidades:** el carrito guarda el límite real (`maxQuantity`) y el botón "+" se detiene ahí con "Solo hay N disponibles".
+- **P2-9 y parte de P2-10:** errores distintos para vacío e inválido, pista "10 dígitos, con lada", la barra nombra solo los campos que faltan y "Compra como invitado" solo aparece sin sesión.
+- **P2-8 y resto de P2-10:** sin "Pendiente de configurar", "Pago transferencia" ni "Compra protegida"; "Pago con tarjeta procesado por Stripe" solo si la tienda acepta tarjeta.
+- **P2-11:** tarjeta "Recoges en tienda" con dirección, horario, teléfono y mapa en la confirmación y en el pedido.
+- Verificado en local: 127/127 pruebas, tipos y lint; compra por transferencia completa desde la interfaz y carrito en móvil. No probado: comprador con sesión iniciada y tienda con tarjeta real activa.
+
 ## 3. Lo que funciona bien
 
 - Total calculado en servidor con `expectedTotal`; manipulación rechazada. Token idempotente: doble clic no duplica pedidos.

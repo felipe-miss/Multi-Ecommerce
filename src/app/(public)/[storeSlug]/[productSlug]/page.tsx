@@ -109,6 +109,11 @@ export default async function StoreProductPage({
     { name: product.name, url: `https://shop.aionsite.com.mx/${product.store.slug}/${product.slug}` },
   ])
   const availability = product.manageStock && product.stock <= 0 ? "OutOfStock" : "InStock"
+  const paymentMethodLabels = [
+    product.store.stripeOnboarded && product.store.stripePaymentsEnabled ? PAYMENT_METHOD_LABELS.STRIPE : null,
+    product.store.cashOnDeliveryEnabled ? PAYMENT_METHOD_LABELS.CASH_ON_DELIVERY : null,
+    product.store.transferEnabled ? PAYMENT_METHOD_LABELS.TRANSFER : null,
+  ].filter((label): label is string => Boolean(label))
 
   return (
     <div className="relative overflow-hidden">
@@ -187,10 +192,10 @@ export default async function StoreProductPage({
                 <Package className="h-4 w-4 text-muted-foreground" />
                 <span>{stockLabel}</span>
               </div>
-              <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
+              {product.store.stripeOnboarded && product.store.stripePaymentsEnabled && <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
                 <Shield className="h-4 w-4" />
-                Compra protegida · Pago seguro
-              </div>
+                Pago con tarjeta procesado por Stripe
+              </div>}
             </div>
 
             <AddToCartButton product={product} />
@@ -212,9 +217,7 @@ export default async function StoreProductPage({
                     {product.store.isVerified && <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">Verificada</span>}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {product.store.stripeOnboarded && product.store.stripePaymentsEnabled && `${PAYMENT_METHOD_LABELS.STRIPE} disponible`}
-                    {product.store.cashOnDeliveryEnabled && ` · ${PAYMENT_METHOD_LABELS.CASH_ON_DELIVERY} disponible`}
-                    {product.store.transferEnabled && ` · ${PAYMENT_METHOD_LABELS.TRANSFER} disponible`}
+                    {paymentMethodLabels.length > 0 && `Acepta: ${paymentMethodLabels.join(" · ")}`}
                   </p>
                 </div>
               </Link>

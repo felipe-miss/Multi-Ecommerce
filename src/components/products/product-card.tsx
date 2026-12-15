@@ -109,6 +109,7 @@ export function ProductCard({ product, storeSlug }: ProductCardProps) {
       price: product.price,
       image: imageSrc,
       storeName: product.store.name,
+      ...(product.manageStock ? { maxQuantity: Math.min(stockLimit, product.stock) } : {}),
     })
     openCart()
   }
@@ -133,6 +134,7 @@ export function ProductCard({ product, storeSlug }: ProductCardProps) {
       price: product.price,
       image: withProductPlaceholder([getVariantImage(variantOptions, selectedVariant, product.images)].filter(Boolean)),
       storeName: product.store.name,
+      ...(product.manageStock ? { maxQuantity: Math.min(selectedStockLimit, product.stock) } : {}),
     })
     setVariantDialogOpen(false)
     openCart()

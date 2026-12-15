@@ -3,14 +3,14 @@ export const PAYMENT_METHODS = ["STRIPE", "CASH_ON_DELIVERY", "TRANSFER"] as con
 export type PaymentMethodValue = (typeof PAYMENT_METHODS)[number]
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethodValue, string> = {
-  STRIPE: "Pago Stripe",
+  STRIPE: "Tarjeta de crédito o débito",
   CASH_ON_DELIVERY: "Pago contra entrega",
-  TRANSFER: "Pago transferencia",
+  TRANSFER: "Transferencia bancaria",
 }
 
 export const PAYMENT_METHOD_DESCRIPTIONS: Record<PaymentMethodValue, string> = {
   STRIPE: "Pago en línea con tarjeta.",
-  CASH_ON_DELIVERY: "La tienda asume el riesgo y cobrará al recibir el pedido.",
+  CASH_ON_DELIVERY: "Pagas al recibir tu pedido.",
   TRANSFER: "Te mostraremos los datos bancarios y la referencia para transferir.",
 }
 

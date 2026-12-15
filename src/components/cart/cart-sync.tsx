@@ -7,7 +7,7 @@ import { applyCartVerdicts, describeCartSync, type CartLineVerdict } from "@/lib
 
 type Item = ReturnType<typeof useCartStore.getState>["items"][number]
 
-const cartSignature = (items: Item[]) => JSON.stringify(items.map((item) => [item.id, item.productId, item.storeId, item.quantity, item.price]))
+const cartSignature = (items: Item[]) => JSON.stringify(items.map((item) => [item.id, item.productId, item.storeId, item.quantity, item.price, item.maxQuantity]))
 
 /**
  * Reconciles the persisted cart with the server (deleted products, inactive stores, new prices,
@@ -26,13 +26,11 @@ export function CartSync() {
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { items?: CartLineVerdict[] } | null) => {
         if (!active || !data?.items) return
-        lastChecked.current = signature
         const { items: next, summary } = applyCartVerdicts(useCartStore.getState().items, data.items)
         const message = describeCartSync(summary)
-        if (!message) return
         lastChecked.current = cartSignature(next)
         useCartStore.setState({ items: next })
-        toast.info(message, { id: "cart-sync", duration: 8000 })
+        if (message) toast.info(message, { id: "cart-sync", duration: 8000 })
       })
       // Offline: keep the cart as is; the server quote at checkout still rejects stale data.
       .catch(() => {})

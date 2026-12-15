@@ -18,6 +18,18 @@ test("rechaza cantidades negativas, fraccionarias y no finitas sin alterar el ca
   }
 })
 
+test("respeta el inventario conocido al actualizar y agregar", () => {
+  useCartStore.getState().clearCart()
+  useCartStore.getState().addItem({ ...item, maxQuantity: 2 })
+  useCartStore.getState().updateQuantity(item.id, 99)
+  assert.equal(useCartStore.getState().items[0].quantity, 2)
+  useCartStore.getState().addItem({ ...item, maxQuantity: 2 })
+  assert.equal(useCartStore.getState().items[0].quantity, 2)
+  // A restock seen on the product page replaces the limit remembered by the cart.
+  useCartStore.getState().addItem({ ...item, maxQuantity: 5 })
+  assert.equal(useCartStore.getState().items[0].quantity, 3)
+})
+
 test("actualiza y elimina solo el artículo seleccionado entre tiendas", () => {
   useCartStore.getState().clearCart()
   useCartStore.getState().addItem(item)

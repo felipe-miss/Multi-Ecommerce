@@ -15,6 +15,7 @@ import { PAYMENT_METHOD_LABELS } from "@/lib/payment-methods"
 import { formatVariantSelection } from "@/lib/product-variants"
 import { buildTransferReference } from "@/lib/transfer-details"
 import { OrderHashRedirect } from "@/components/orders/order-hash-redirect"
+import { PickupInfo } from "@/components/orders/pickup-info"
 import { DELIVERY_STATUS_LABELS, formatDeliveryMethodLabel, buildGoogleMapsSearchUrl } from "@/lib/delivery"
 
 type SearchParams = { id?: string; t?: string }
@@ -91,6 +92,9 @@ export default async function PublicOrderPage({
         select: {
           name: true,
           slug: true,
+          address: true,
+          openingHours: true,
+          phone: true,
           transferAccountName: true,
           transferAccountNumber: true,
           transferBank: true,
@@ -290,7 +294,16 @@ export default async function PublicOrderPage({
             </CardContent>
           </Card>
 
-          {order.delivery && (
+          {order.delivery?.method === "PICKUP" && (
+            <PickupInfo
+              storeName={order.store.name}
+              address={order.store.address}
+              openingHours={order.store.openingHours}
+              phone={order.store.phone}
+            />
+          )}
+
+          {order.delivery && order.delivery.method !== "PICKUP" && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Entrega</CardTitle>

@@ -61,6 +61,7 @@ export function AddToCartButton({ product }: Props) {
         price: product.price,
         image: withProductPlaceholder([getVariantImage(variantOptions, currentSelection, product.images)].filter(Boolean)),
         storeName: product.store.name,
+        ...(product.manageStock ? { maxQuantity: stockLimit } : {}),
       })
     }
     openCart()

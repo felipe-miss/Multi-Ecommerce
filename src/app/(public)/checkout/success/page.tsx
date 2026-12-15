@@ -7,11 +7,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { ClearCartOnSuccess } from "@/components/checkout/clear-cart-on-success"
 import { db } from "@/lib/db"
-import { PAYMENT_METHOD_LABELS } from "@/lib/payment-methods"
 import { buildTransferReference } from "@/lib/transfer-details"
 import { buildOrderPath, verifyOrderAccessToken } from "@/lib/order-access"
 import { createLogger, serializeError } from "@/lib/observability"
 import { formatPrice } from "@/lib/utils"
+import { PickupInfo } from "@/components/orders/pickup-info"
 
 const logger = createLogger("checkout-success")
 
@@ -32,6 +32,10 @@ const orderSelect = {
   delivery: { select: { method: true } },
   store: {
     select: {
+      name: true,
+      address: true,
+      openingHours: true,
+      phone: true,
       transferAccountName: true,
       transferAccountNumber: true,
       transferBank: true,
@@ -125,7 +129,9 @@ export default async function CheckoutSuccessPage({
       <p className="text-muted-foreground mb-3">
         {isStripeTestMode() ? "Prueba TEST confirmada. Sin cargos ni correos reales." : <>
           {isCashOnDelivery && "Tu pedido quedó registrado con pago contra entrega. Te enviamos un correo con el resumen."}
-          {isTransfer && "Tu pedido quedó registrado con pago por transferencia. Te enviamos un correo con el código y las instrucciones."}
+          {isTransfer && (order.transferCode
+            ? "Tu pedido quedó registrado con pago por transferencia. Te enviamos un correo con el código y las instrucciones."
+            : "Tu pedido quedó registrado con pago por transferencia. Te enviamos un correo con las instrucciones.")}
           {!isCashOnDelivery && !isTransfer && (paymentPending
             ? "Stripe aún no confirma el cobro. Te avisaremos por correo en cuanto se acredite."
             : "Tu pago fue procesado con éxito. Recibirás una confirmación por correo electrónico pronto.")}
@@ -133,11 +139,18 @@ export default async function CheckoutSuccessPage({
       </p>
 
       {deliveryMethod === "PICKUP" && (
-        <p className="mb-6 text-sm text-muted-foreground">Elegiste recoger en tienda.</p>
+        <PickupInfo
+          storeName={order.store.name}
+          address={order.store.address}
+          openingHours={order.store.openingHours}
+          phone={order.store.phone}
+          nextStepMessage="Pregunta a la tienda si tu pedido ya está listo para recoger."
+          className="mb-6"
+        />
       )}
       {deliveryMethod === "LOCAL_DELIVERY" && (
         <p className="mb-6 text-sm text-muted-foreground">
-          Elegiste entrega local. La ubicación quedó guardada para el vendedor.
+          Elegiste entrega local. Tu ubicación quedó guardada para que el vendedor pueda preparar la entrega.
         </p>
       )}
 
@@ -145,10 +158,12 @@ export default async function CheckoutSuccessPage({
         <Card className="mb-6 text-left">
           <CardContent className="pt-6 space-y-3">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Código de transferencia</p>
-                <p className="font-mono text-xl font-semibold">{order.transferCode ?? "Pendiente"}</p>
-              </div>
+              {order.transferCode && (
+                <div>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Código de transferencia</p>
+                  <p className="font-mono text-xl font-semibold">{order.transferCode}</p>
+                </div>
+              )}
               <div className="text-right">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Monto a transferir</p>
                 <p className="text-xl font-semibold tabular-nums">{formatPrice(order.total)}</p>
@@ -163,7 +178,9 @@ export default async function CheckoutSuccessPage({
               </div>
             )}
             <p className="text-xs text-muted-foreground">
-              El vendedor verá este pago como {PAYMENT_METHOD_LABELS.TRANSFER.toLowerCase()} y lo revisará bajo su propio riesgo.
+              {order.transferCode
+                ? "La tienda confirmará tu pedido después de revisar la transferencia. Incluye el código de transferencia como concepto o referencia."
+                : "La tienda confirmará tu pedido después de revisar la transferencia."}
             </p>
           </CardContent>
         </Card>

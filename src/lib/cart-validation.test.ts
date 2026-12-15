@@ -20,7 +20,7 @@ test("el máximo respeta la variante y el stock total", () => {
 })
 
 test("aplicar el veredicto quita, recorta, reprecia y explica los cambios", () => {
-  const items = [
+  const items: { id: string; name: string; price: number; quantity: number; storeName: string; maxQuantity?: number }[] = [
     { id: "a", name: "Viejo", price: 25, quantity: 3, storeName: "X" },
     { id: "b", name: "FOAMY", price: 10, quantity: 5, storeName: "ISLA PAPEL" },
     { id: "c", name: "Agotado", price: 5, quantity: 1, storeName: "ISLA PAPEL" },
@@ -32,6 +32,7 @@ test("aplicar el veredicto quita, recorta, reprecia y explica los cambios", () =
     { id: "c", status: "ok", name: "Agotado", price: 5, storeName: "ISLA PAPEL", maxQuantity: 0 },
   ])
   assert.deepEqual(next.map((item) => [item.id, item.quantity, item.price]), [["b", 2, 12], ["d", 1, 1]])
+  assert.equal(next[0].maxQuantity, 2)
   assert.deepEqual(summary, { removed: ["Viejo"], soldOut: ["Agotado"], reduced: ["FOAMY"], repriced: ["FOAMY"] })
   assert.match(describeCartSync(summary), /ya no está disponible: Viejo/)
 })

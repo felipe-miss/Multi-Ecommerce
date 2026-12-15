@@ -13,9 +13,18 @@ type CartItem = {
   storeName: string
   variantKey: string
   variantSelection: ProductVariantSelection[]
+  maxQuantity?: number
 }
 
-function isPersistedCartItem(value: unknown): value is CartItem {
+function isValidMaxQuantity(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+}
+
+function getQuantityLimit(maxQuantity?: number) {
+  return Math.min(isValidMaxQuantity(maxQuantity) ? maxQuantity : 99, 99)
+}
+
+function isPersistedCartItemShape(value: unknown): value is CartItem {
   if (!value || typeof value !== "object") return false
   const item = value as Partial<CartItem>
   return [item.id, item.productId, item.storeId, item.variantKey].every((field) => typeof field === "string" && field.trim().length > 0)
@@ -28,6 +37,14 @@ function isPersistedCartItem(value: unknown): value is CartItem {
       && typeof selection.name === "string" && selection.name.trim().length > 0
       && typeof selection.value === "string" && selection.value.trim().length > 0
     )
+}
+
+function normalizePersistedCartItem(value: unknown): CartItem | null {
+  if (!isPersistedCartItemShape(value)) return null
+  if (isValidMaxQuantity(value.maxQuantity)) return value
+  const item = { ...value }
+  delete item.maxQuantity
+  return item
 }
 
 interface CartStore {
@@ -56,7 +73,9 @@ export const useCartStore = create<CartStore>()(
           if (existing) {
             return {
               items: state.items.map((i) =>
-                i.id === item.id ? { ...i, image: item.image, quantity: i.quantity + 1 } : i
+                i.id === item.id
+                  ? { ...i, image: item.image, maxQuantity: item.maxQuantity ?? i.maxQuantity, quantity: Math.min(i.quantity + 1, getQuantityLimit(item.maxQuantity ?? i.maxQuantity)) }
+                  : i
               ),
             }
           }
@@ -68,6 +87,7 @@ export const useCartStore = create<CartStore>()(
                 variantKey: item.variantKey || item.productId,
                 variantSelection: item.variantSelection ?? [],
                 quantity: 1,
+                ...(isValidMaxQuantity(item.maxQuantity) ? { maxQuantity: item.maxQuantity } : {}),
               },
             ],
           }
@@ -80,7 +100,7 @@ export const useCartStore = create<CartStore>()(
           items:
             quantity === 0
               ? state.items.filter((i) => i.id !== itemId)
-              : state.items.map((i) => (i.id === itemId ? { ...i, quantity } : i)),
+              : state.items.map((i) => (i.id === itemId ? { ...i, quantity: Math.min(quantity, getQuantityLimit(i.maxQuantity)) } : i)),
         }))
       },
       moveItemRelative: (itemId, targetId, position) =>
@@ -123,14 +143,14 @@ export const useCartStore = create<CartStore>()(
         return {
           ...currentState,
           items: Array.isArray(state?.items)
-            ? state.items.filter(isPersistedCartItem)
+            ? state.items.map(normalizePersistedCartItem).filter((item): item is CartItem => item !== null)
             : [],
         }
       },
       migrate: (persistedState) => {
         const state = persistedState as Partial<CartStore> & { items?: Partial<CartItem>[] } | undefined
         return {
-          items: (Array.isArray(state?.items) ? state.items : []).filter((item) => item && typeof item === "object").map((item) => ({
+          items: (Array.isArray(state?.items) ? state.items : []).filter((item) => item && typeof item === "object").map((item) => normalizePersistedCartItem({
             id: item.id ?? item.productId ?? "",
             productId: item.productId ?? item.id ?? "",
             storeId: item.storeId ?? "",
@@ -141,7 +161,8 @@ export const useCartStore = create<CartStore>()(
             storeName: item.storeName ?? "",
             variantKey: item.variantKey ?? item.productId ?? item.id ?? "default",
             variantSelection: item.variantSelection ?? [],
-          })).filter(isPersistedCartItem),
+            maxQuantity: item.maxQuantity,
+          })).filter((item): item is CartItem => item !== null),
           isOpen: false,
         }
       },

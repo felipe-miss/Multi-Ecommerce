@@ -26,8 +26,9 @@ export function CartStoreGroups({ onCheckout }: { onCheckout?: () => void }) {
           <div className="inline-flex items-center rounded-lg border">
             <button type="button" className="flex h-11 w-11 items-center justify-center rounded-l-lg hover:bg-accent disabled:opacity-40" aria-label={`Disminuir cantidad de ${item.name}`} disabled={item.quantity <= 1} onClick={() => updateQuantity(item.id, item.quantity - 1)}><Minus aria-hidden="true" className="h-4 w-4" /></button>
             <span className="min-w-8 text-center tabular-nums" aria-live="polite" aria-label={`Cantidad: ${item.quantity}`}>{item.quantity}</span>
-            <button type="button" className="flex h-11 w-11 items-center justify-center rounded-r-lg hover:bg-accent disabled:opacity-40" aria-label={`Aumentar cantidad de ${item.name}`} disabled={item.quantity >= 99} onClick={() => updateQuantity(item.id, item.quantity + 1)}><Plus aria-hidden="true" className="h-4 w-4" /></button>
+            <button type="button" className="flex h-11 w-11 items-center justify-center rounded-r-lg hover:bg-accent disabled:opacity-40" aria-label={`Aumentar cantidad de ${item.name}`} aria-describedby={item.maxQuantity && item.maxQuantity < 99 && item.quantity >= item.maxQuantity ? `cart-limit-${item.id}` : undefined} disabled={item.quantity >= Math.min(item.maxQuantity ?? 99, 99)} onClick={() => updateQuantity(item.id, item.quantity + 1)}><Plus aria-hidden="true" className="h-4 w-4" /></button>
           </div>
+          {item.maxQuantity && item.maxQuantity < 99 && item.quantity >= item.maxQuantity && <p id={`cart-limit-${item.id}`} className="text-sm text-muted-foreground">Solo hay {item.maxQuantity} disponible{item.maxQuantity === 1 ? "" : "s"}</p>}
           <button type="button" aria-label={`Eliminar ${item.name}`} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm underline underline-offset-4 hover:bg-accent" onClick={() => removeItem(item.id)}><Trash2 aria-hidden="true" className="h-4 w-4" />Eliminar</button>
         </div>
       </div>
