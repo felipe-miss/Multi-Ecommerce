@@ -4,6 +4,9 @@ import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { getEffectivePlan } from "@/lib/plan-limits"
 import { formatPrice } from "@/lib/utils"
+import { getOrderContact } from "@/lib/seller-orders"
+import { getStoreReadiness } from "@/lib/store-readiness"
+import { StoreReadinessCard } from "@/components/dashboard/store-readiness-card"
 import { Package, ShoppingBag, DollarSign, TrendingUp, ShieldAlert, ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -20,26 +23,31 @@ async function getStoreMetrics(storeId: string) {
     ordersThisMonth,
     revenueResult,
     revenueThisMonth,
+    paidOrderCount,
     recentOrders,
   ] = await Promise.all([
     db.product.count({ where: { storeId, deletedAt: null } }),
     db.product.count({ where: { storeId, status: "ACTIVE", deletedAt: null } }),
-    db.order.count({ where: { storeId } }),
-    db.order.count({ where: { storeId, createdAt: { gte: startOfMonth } } }),
+    db.order.count({ where: { storeId, deletedAt: null } }),
+    db.order.count({ where: { storeId, deletedAt: null, createdAt: { gte: startOfMonth } } }),
     db.order.aggregate({
-      where: { storeId, status: { in: ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"] } },
+      where: { storeId, deletedAt: null, status: { in: ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"] } },
       _sum: { total: true },
     }),
     db.order.aggregate({
       where: {
         storeId,
+        deletedAt: null,
         status: { in: ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"] },
         createdAt: { gte: startOfMonth },
       },
       _sum: { total: true },
     }),
+    db.order.count({
+      where: { storeId, deletedAt: null, status: { in: ["PAID", "PROCESSING", "SHIPPED", "DELIVERED"] } },
+    }),
     db.order.findMany({
-      where: { storeId },
+      where: { storeId, deletedAt: null },
       include: {
         customer: { select: { name: true, email: true } },
         items: { select: { quantity: true, unitPrice: true } },
@@ -56,6 +64,7 @@ async function getStoreMetrics(storeId: string) {
     ordersThisMonth,
     totalRevenue: revenueResult._sum.total ?? 0,
     revenueThisMonth: revenueThisMonth._sum.total ?? 0,
+    paidOrderCount,
     recentOrders,
   }
 }
@@ -72,12 +81,31 @@ export default async function StoreDashboardPage({
 
   const store = await db.store.findUnique({
     where: { slug: storeSlug },
-    select: { id: true, name: true, isVerified: true },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      isVerified: true,
+      address: true,
+      phone: true,
+      openingHours: true,
+      stripeOnboarded: true,
+      stripePaymentsEnabled: true,
+      cashOnDeliveryEnabled: true,
+      transferEnabled: true,
+      transferAccountName: true,
+      transferAccountNumber: true,
+      transferBank: true,
+      logoUrl: true,
+      description: true,
+      products: { where: { deletedAt: null }, select: { status: true, images: true } },
+    },
   })
   if (!store) redirect("/dashboard")
   if (!await getEffectivePlan(store.id)) redirect(`/dashboard/${storeSlug}/planes?billing=required`)
 
   const metrics = await getStoreMetrics(store.id)
+  const readiness = getStoreReadiness(store)
 
   return (
     <div className="space-y-6">
@@ -107,6 +135,8 @@ export default async function StoreDashboardPage({
         <h1 className="text-2xl font-bold">{store.name}</h1>
         <p className="text-sm text-muted-foreground">Panel de control</p>
       </div>
+
+      <StoreReadinessCard readiness={readiness} storeSlug={storeSlug} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <Card>
@@ -159,11 +189,11 @@ export default async function StoreDashboardPage({
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">
-              {metrics.totalOrders > 0
-                ? formatPrice(metrics.totalRevenue / metrics.totalOrders)
+              {metrics.paidOrderCount > 0
+                ? formatPrice(metrics.totalRevenue / metrics.paidOrderCount)
                 : formatPrice(0)}
             </p>
-            <p className="text-xs text-muted-foreground mt-1">por pedido</p>
+            <p className="text-xs text-muted-foreground mt-1">por pedido pagado</p>
           </CardContent>
         </Card>
       </div>
@@ -180,13 +210,14 @@ export default async function StoreDashboardPage({
           ) : (
             <div className="space-y-3">
               {metrics.recentOrders.map((order) => (
-                <div
+                <Link
+                  href={`/dashboard/${storeSlug}/orders/${order.id}`}
                   key={order.id}
-                  className="flex items-center justify-between py-2 border-b last:border-0"
+                  className="flex min-h-11 items-center justify-between gap-3 border-b py-2 last:border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">
-                      {order.customer?.name ?? order.customer?.email ?? order.customerEmail}
+                      {getOrderContact(order).name ?? getOrderContact(order).email ?? "Cliente"}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {order.items.length} producto{order.items.length !== 1 ? "s" : ""}
@@ -196,7 +227,7 @@ export default async function StoreDashboardPage({
                     <OrderStatusBadge status={order.status} />
                     <span className="text-sm font-semibold">{formatPrice(order.total)}</span>
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           )}

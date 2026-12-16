@@ -35,10 +35,26 @@ export default async function OffersPage() {
     where: {
       status: "ACTIVE",
       deletedAt: null,
-      comparePrice: { not: null },
+      comparePrice: { gt: db.product.fields.price },
       store: { isActive: true, deletedAt: null },
+      OR: [
+        { manageStock: false },
+        { manageStock: true, stock: { gt: 0 } },
+      ],
     },
-    include: { store: { select: { name: true, slug: true, primaryColor: true } }, category: true },
+    select: {
+      id: true,
+      storeId: true,
+      name: true,
+      slug: true,
+      price: true,
+      comparePrice: true,
+      images: true,
+      manageStock: true,
+      stock: true,
+      variantOptions: true,
+      store: { select: { name: true, slug: true, primaryColor: true } },
+    },
     orderBy: { createdAt: "desc" },
     take: 24,
   })
@@ -55,7 +71,7 @@ export default async function OffersPage() {
         Ofertas
       </Badge>
       <h1 className="text-3xl md:text-4xl font-bold mb-3">Productos en oferta</h1>
-      <p className="text-muted-foreground text-lg mb-10">Productos con precio de comparacion activo.</p>
+      <p className="text-muted-foreground text-lg mb-10">Aprovecha precios rebajados en productos seleccionados.</p>
       {products.length > 0 ? (
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {products.map((product) => (

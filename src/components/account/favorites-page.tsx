@@ -7,6 +7,7 @@ import { Heart, Trash2, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { formatPrice } from "@/lib/utils"
+import { getDiscountPercent } from "@/lib/discount"
 import { removeFavorite, readFavoritesFromStorage, subscribeToFavorites, type FavoriteProduct } from "@/lib/favorites"
 import { DEFAULT_PRODUCT_IMAGE } from "@/lib/placeholders"
 
@@ -47,7 +48,9 @@ export function FavoritesPage() {
         </div>
       ) : (
         <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-          {favorites.map((product) => (
+          {favorites.map((product) => {
+            const discount = getDiscountPercent(product.price, product.comparePrice)
+            return (
             <div key={product.id} className="overflow-hidden rounded-2xl border border-border/60 bg-card">
               <Link href={product.storeSlug ? `/${product.storeSlug}/${product.slug}` : `/products/${product.slug}`} className="block">
                 <div className="relative aspect-[4/3] bg-muted">
@@ -80,7 +83,7 @@ export function FavoritesPage() {
 
                 <div className="flex items-center gap-2">
                   <p className="text-lg font-bold">{formatPrice(product.price)}</p>
-                  {product.comparePrice ? (
+                  {discount !== null && product.comparePrice !== null ? (
                     <p className="text-sm text-muted-foreground line-through">{formatPrice(product.comparePrice)}</p>
                   ) : null}
                 </div>
@@ -94,7 +97,8 @@ export function FavoritesPage() {
                 </div>
               </div>
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
     </div>

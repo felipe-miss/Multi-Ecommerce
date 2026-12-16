@@ -18,6 +18,10 @@ import { buildKeywords } from "@/lib/seo"
 import { breadcrumbJsonLd, jsonLdScript, productJsonLd } from "@/lib/seo-jsonld"
 import { siteUrl } from "@/lib/site-url"
 import { PAYMENT_METHOD_LABELS } from "@/lib/payment-methods"
+import { getDiscountPercent } from "@/lib/discount"
+import { isLocalDeliveryConfigured } from "@/lib/delivery"
+import { buildProductInquiryUrl } from "@/lib/product-inquiry"
+import { ProductCard } from "@/components/products/product-card"
 
 const getProduct = cache(async (storeSlug: string, productSlug: string) => {
   return db.product.findFirst({
@@ -28,7 +32,26 @@ const getProduct = cache(async (storeSlug: string, productSlug: string) => {
       store: { slug: storeSlug, isActive: true, deletedAt: null },
     },
     include: {
-      store: { include: { city: { select: { name: true, state: true } } } },
+      store: {
+        select: {
+          name: true,
+          slug: true,
+          logoUrl: true,
+          phone: true,
+          address: true,
+          deliveryZone: true,
+          deliveryFee: true,
+          latitude: true,
+          longitude: true,
+          primaryColor: true,
+          isVerified: true,
+          stripeOnboarded: true,
+          stripePaymentsEnabled: true,
+          cashOnDeliveryEnabled: true,
+          transferEnabled: true,
+          city: { select: { name: true, state: true } },
+        },
+      },
       category: true,
       reviews: {
         include: { user: { select: { name: true, image: true } } },
@@ -96,13 +119,50 @@ export default async function StoreProductPage({
       : null,
   ])
 
+  const [relatedByCategory, relatedOther] = await Promise.all([
+    db.product.findMany({
+      where: {
+        storeId: product.storeId,
+        categoryId: product.categoryId,
+        id: { not: product.id },
+        status: "ACTIVE",
+        deletedAt: null,
+        OR: [{ manageStock: false }, { manageStock: true, stock: { gt: 0 } }],
+      },
+      select: {
+        id: true, name: true, slug: true, storeId: true, price: true, comparePrice: true,
+        images: true, manageStock: true, stock: true, variantOptions: true,
+        store: { select: { name: true, slug: true, primaryColor: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 4,
+    }),
+    db.product.findMany({
+      where: {
+        storeId: product.storeId,
+        categoryId: { not: product.categoryId },
+        id: { not: product.id },
+        status: "ACTIVE",
+        deletedAt: null,
+        OR: [{ manageStock: false }, { manageStock: true, stock: { gt: 0 } }],
+      },
+      select: {
+        id: true, name: true, slug: true, storeId: true, price: true, comparePrice: true,
+        images: true, manageStock: true, stock: true, variantOptions: true,
+        store: { select: { name: true, slug: true, primaryColor: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 4,
+    }),
+  ])
+  const relatedProducts = [...relatedByCategory, ...relatedOther].slice(0, 4)
   const avgRating = ratingAggregate._avg.rating ?? 0
-  const discount = product.comparePrice
-    ? Math.round(((product.comparePrice - product.price) / product.comparePrice) * 100)
-    : null
+  const discount = getDiscountPercent(product.price, product.comparePrice)
   const stockLabel = product.manageStock
-    ? (product.stock > 0 ? plural(product.stock, "disponible", "disponibles") : "Sin stock")
-    : "Sin control de stock"
+    ? (product.stock > 0 ? plural(product.stock, "disponible", "disponibles") : "Agotado")
+    : "Disponible"
+  const productUrl = `${siteUrl}/${product.store.slug}/${product.slug}`
+  const whatsappUrl = buildProductInquiryUrl({ phone: product.store.phone, productName: product.name, productUrl })
   const breadcrumbs = breadcrumbJsonLd([
     { name: "Inicio", url: "https://shop.aionsite.com.mx" },
     { name: product.store.name, url: `https://shop.aionsite.com.mx/${product.store.slug}` },
@@ -179,9 +239,9 @@ export default async function StoreProductPage({
 
             <div className="flex flex-wrap items-end gap-3">
               <span className="text-4xl font-semibold">{formatPrice(product.price)}</span>
-              {product.comparePrice && (
+              {discount !== null && (
                 <>
-                  <span className="text-lg text-muted-foreground line-through">{formatPrice(product.comparePrice)}</span>
+                  <span className="text-lg text-muted-foreground line-through">{formatPrice(product.comparePrice ?? product.price)}</span>
                   <Badge className="rounded-full bg-primary text-primary-foreground">-{discount}%</Badge>
                 </>
               )}
@@ -192,13 +252,41 @@ export default async function StoreProductPage({
                 <Package className="h-4 w-4 text-muted-foreground" />
                 <span>{stockLabel}</span>
               </div>
+              <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                <p>Recoge en tienda{product.store.address ? `: ${product.store.address}` : ""}</p>
+                {isLocalDeliveryConfigured(product.store) && (
+                  <p>Entrega a domicilio: {product.store.deliveryZone} · {product.store.deliveryFee ? formatPrice(product.store.deliveryFee) : "Gratis"}</p>
+                )}
+              </div>
               {product.store.stripeOnboarded && product.store.stripePaymentsEnabled && <div className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
                 <Shield className="h-4 w-4" />
                 Pago con tarjeta procesado por Stripe
               </div>}
             </div>
 
-            <AddToCartButton product={product} />
+            <AddToCartButton
+              product={{
+                id: product.id,
+                name: product.name,
+                price: product.price,
+                images: product.images,
+                stock: product.stock,
+                manageStock: product.manageStock,
+                storeId: product.storeId,
+                store: { name: product.store.name },
+                variantOptions: product.variantOptions,
+              }}
+            />
+            {whatsappUrl && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-11 w-full items-center justify-center rounded-md border border-primary px-4 py-2 text-center text-sm font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Preguntar por WhatsApp
+              </a>
+            )}
 
             <div className="rounded-3xl border border-border/60 bg-muted/30 p-4">
               <p className="text-sm font-semibold">Vendedor</p>
@@ -277,6 +365,21 @@ export default async function StoreProductPage({
             </div>
           )}
         </div>
+        {relatedProducts.length > 0 && (
+          <section className="mt-10" aria-labelledby="more-products-title">
+            <div className="mb-5 flex items-center justify-between gap-4">
+              <h2 id="more-products-title" className="editorial-title text-3xl md:text-4xl">Más de {product.store.name}</h2>
+              <Link href={`/${product.store.slug}`} className="min-h-11 inline-flex items-center rounded-md px-2 text-sm font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                Ver todos
+              </Link>
+            </div>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {relatedProducts.map((relatedProduct) => (
+                <ProductCard key={relatedProduct.id} product={relatedProduct} storeSlug={product.store.slug} />
+              ))}
+            </div>
+          </section>
+        )}
         <Separator className="my-10" />
       </div>
     </div>

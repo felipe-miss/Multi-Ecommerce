@@ -21,6 +21,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { formatCategoryLabel } from "@/lib/categories"
+import { getDiscountPercent } from "@/lib/discount"
+import { formatPrice } from "@/lib/utils"
 import {
   getDuplicateVariantNames,
   normalizeVariantOptions,
@@ -43,6 +45,14 @@ const schema = z.object({
   categoryId: z.string().min(1, "Selecciona una categoria"),
   status: z.enum(["DRAFT", "ACTIVE", "PAUSED"]),
   featured: z.boolean(),
+}).superRefine((data, context) => {
+  if (data.comparePrice !== undefined && data.comparePrice <= data.price) {
+    context.addIssue({
+      code: "custom",
+      path: ["comparePrice"],
+      message: "Debe ser mayor que el precio de venta. Si quieres hacer una rebaja, escribe el precio rebajado en Precio.",
+    })
+  }
 })
 
 type FormData = z.infer<typeof schema>
@@ -314,6 +324,9 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
 
   const slug = useWatch({ control, name: "slug" }) ?? ""
   const manageStock = useWatch({ control, name: "manageStock" }) ?? true
+  const price = useWatch({ control, name: "price" })
+  const comparePrice = useWatch({ control, name: "comparePrice" })
+  const discount = typeof price === "number" ? getDiscountPercent(price, comparePrice) : null
   const variantStockMode = manageStock && variantDrafts.some((draft) => draft.values.some((value) => value.quantityEnabled))
   const nameInputId = "product-name"
   const slugInputId = "product-slug"
@@ -337,13 +350,13 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">
             {mode === "new" ? "Nuevo producto" : "Editar producto"}
           </h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {mode === "edit" && (
             <Button type="button" variant="destructive" size="sm" onClick={handleDelete} disabled={loading}>
               <Trash2 className="h-4 w-4 mr-1" />
@@ -450,7 +463,7 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
 
               <div className={`grid grid-cols-2 gap-4`}>
                 <div className="space-y-1">
-                  <Label htmlFor={priceInputId}>Precio *</Label>
+                  <Label htmlFor={priceInputId}>Precio * (lo que se cobra)</Label>
                   <div className="flex items-center">
                     <span className="flex items-center px-3 h-9 text-sm text-muted-foreground bg-muted border border-r-0 rounded-l-md border-input">
                       $
@@ -469,7 +482,7 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
                 </div>
 
                 <div className="space-y-1">
-                  <Label htmlFor={comparePriceInputId}>Precio de descuento</Label>
+                  <Label htmlFor={comparePriceInputId}>Precio anterior (opcional)</Label>
                   <div className="flex items-center">
                     <span className="flex items-center px-3 h-9 text-sm text-muted-foreground bg-muted border border-r-0 rounded-l-md border-input">
                       $
@@ -481,11 +494,26 @@ export function ProductForm({ storeSlug, categories, initialData, mode }: Props)
                       min="0"
                       className="rounded-l-none"
                       placeholder="0.00"
+                      aria-describedby={`${comparePriceInputId}-help`}
+                      aria-invalid={errors.comparePrice ? "true" : "false"}
                       {...register("comparePrice", {
-                        setValueAs: (v) => (v === "" || v === undefined ? undefined : parseFloat(v)),
+                        setValueAs: (v) => {
+                          if (v === "" || v === undefined) return undefined
+                          const value = Number(v)
+                          return Number.isFinite(value) ? value : undefined
+                        },
                       })}
                     />
                   </div>
+                  <p id={`${comparePriceInputId}-help`} className="text-xs text-muted-foreground">
+                    Se muestra tachado. El comprador siempre paga el Precio.
+                  </p>
+                  {errors.comparePrice && <p className="text-xs text-destructive">{errors.comparePrice.message}</p>}
+                  {discount !== null && typeof price === "number" && typeof comparePrice === "number" && (
+                    <p className="text-xs text-muted-foreground">
+                      Se verá así: {formatPrice(price)} antes {formatPrice(comparePrice)} (-{discount}%)
+                    </p>
+                  )}
                 </div>
               </div>
             </CardContent>

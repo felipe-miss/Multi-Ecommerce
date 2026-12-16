@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { formatPrice } from "@/lib/utils"
+import { getDiscountPercent } from "@/lib/discount"
 import { useCartStore } from "@/stores/cart"
 import { DEFAULT_PRODUCT_IMAGE, withProductPlaceholder } from "@/lib/placeholders"
 import type { FavoriteProduct } from "@/lib/favorites"
@@ -81,9 +82,7 @@ export function ProductCard({ product, storeSlug }: ProductCardProps) {
   const [variantDialogOpen, setVariantDialogOpen] = useState(false)
   const [selectedVariant, setSelectedVariant] = useState<ProductVariantSelection[]>(() => defaultVariantSelection(variantOptions))
 
-  const discount = product.comparePrice
-    ? Math.round(((product.comparePrice - product.price) / product.comparePrice) * 100)
-    : null
+  const discount = getDiscountPercent(product.price, product.comparePrice)
 
   const resolvedStoreSlug = storeSlug ?? product.store.slug
   const href = resolvedStoreSlug ? `/${resolvedStoreSlug}/${product.slug}` : `/products/${product.slug}`
@@ -145,7 +144,7 @@ export function ProductCard({ product, storeSlug }: ProductCardProps) {
     e.stopPropagation()
 
     if (!canUseFavorites) {
-      toast.error("Debes iniciar sesion para usar favoritos.")
+      toast.error("Debes iniciar sesión para usar favoritos.")
       return
     }
 
@@ -205,7 +204,7 @@ export function ProductCard({ product, storeSlug }: ProductCardProps) {
             }`}
           />
 
-          {discount && (
+          {discount !== null && (
             <Badge className={`absolute ${isOutOfStock ? "top-12" : "top-3"} left-3 bg-destructive hover:bg-destructive text-primary-foreground font-bold px-3 py-1.5 rounded-full shadow-lg text-xs`}>
               -{discount}%
             </Badge>
@@ -222,9 +221,9 @@ export function ProductCard({ product, storeSlug }: ProductCardProps) {
             onClick={handleLike}
             onPointerEnter={() => setIsFavoriteHovered(true)}
             onPointerLeave={() => setIsFavoriteHovered(false)}
-            aria-label={canUseFavorites ? (isLiked ? "Quitar de favoritos" : "Agregar a favoritos") : "Inicia sesion para usar favoritos"}
+            aria-label={canUseFavorites ? (isLiked ? "Quitar de favoritos" : "Agregar a favoritos") : "Inicia sesión para usar favoritos"}
             aria-pressed={isLiked}
-            title={canUseFavorites ? undefined : "Debes iniciar sesion para usar favoritos"}
+            title={canUseFavorites ? undefined : "Debes iniciar sesión para usar favoritos"}
             aria-disabled={!canUseFavorites}
             className={`absolute top-3 right-3 h-10 w-10 rounded-full flex items-center justify-center transition-all duration-300 ${
               isLiked
@@ -271,7 +270,7 @@ export function ProductCard({ product, storeSlug }: ProductCardProps) {
           <div className="flex items-center justify-between">
             <div className="flex items-baseline gap-2">
               <p className="font-bold text-xl text-foreground">{formatPrice(product.price)}</p>
-              {product.comparePrice && <p className="text-xs text-muted-foreground line-through">{formatPrice(product.comparePrice)}</p>}
+              {discount !== null && typeof product.comparePrice === "number" && <p className="text-xs text-muted-foreground line-through">{formatPrice(product.comparePrice)}</p>}
             </div>
 
             <Button

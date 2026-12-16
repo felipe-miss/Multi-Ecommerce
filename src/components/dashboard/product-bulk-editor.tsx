@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ProductStatusUpdater } from "@/components/dashboard/product-status-updater"
 import { formatPrice } from "@/lib/utils"
+import { getDiscountPercent } from "@/lib/discount"
 
 type ProductStatusValue = "DRAFT" | "ACTIVE" | "PAUSED" | "DELETED"
 type BulkAction = "status" | "setPrice" | "adjustPricePercent" | "setStock" | "featured" | "delete"
@@ -228,6 +229,7 @@ export function ProductBulkEditor({
           <tbody className="divide-y">
             {products.map((product) => {
               const selected = selectedIds.includes(product.id)
+              const discount = getDiscountPercent(product.price, product.comparePrice)
               return (
                 <tr key={product.id} className="hover:bg-muted/30 transition-colors data-[selected=true]:bg-muted/40" data-selected={selected}>
                   <td className="px-4 py-3">
@@ -253,7 +255,7 @@ export function ProductBulkEditor({
                   </td>
                   <td className="px-4 py-3 text-right font-medium">
                     {formatPrice(product.price)}
-                    {product.comparePrice && (
+                    {discount !== null && product.comparePrice !== null && (
                       <p className="text-xs text-muted-foreground line-through">
                         {formatPrice(product.comparePrice)}
                       </p>
