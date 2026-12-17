@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
+import { normalizeMxPhone } from "@/lib/phone"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,7 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 const schema = z.object({
   address: z.string().trim().min(5, "Dirección requerida").max(500),
-  phone: z.string().trim().min(9, "Teléfono requerido").max(30),
+  phone: z.string().trim().max(30).refine((value) => normalizeMxPhone(value) !== null, "Escribe un celular de 10 dígitos, por ejemplo 55 1234 5678"),
   openingHours: z.string().trim().min(3, "Horario requerido").max(300),
 
   name: z.string().min(2, "Mínimo 2 caracteres").max(60, "Máximo 60 caracteres"),

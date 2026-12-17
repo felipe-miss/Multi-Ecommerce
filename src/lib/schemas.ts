@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { positiveMxnSchema } from "@/lib/money"
+import { normalizeMxPhone } from "@/lib/phone"
 
 const emptyToNull = (value: unknown) => (value === "" ? null : value)
 
@@ -7,6 +8,11 @@ const nullableText = (max: number) =>
   z.preprocess(emptyToNull, z.string().max(max).nullish())
 
 const nullableUrl = z.preprocess(emptyToNull, z.string().url("URL invalida").nullish())
+const mxPhoneSchema = z
+  .string()
+  .trim()
+  .max(30)
+  .refine((value) => normalizeMxPhone(value) !== null, "Escribe un celular de 10 dígitos, por ejemplo 55 1234 5678")
 
 export const RESERVED_STORE_SLUGS = new Set([
   "admin",
@@ -25,7 +31,7 @@ export const RESERVED_STORE_SLUGS = new Set([
 
 export const storeCreateSchema = z.object({
   address: z.string().trim().min(5, "Dirección requerida").max(500),
-  phone: z.string().trim().min(9, "Teléfono requerido").max(30),
+  phone: mxPhoneSchema,
   openingHours: z.string().trim().min(3, "Horario requerido").max(300),
 
   name: z.string().min(2, "Minimo 2 caracteres").max(60),
@@ -40,7 +46,7 @@ export const storeCreateSchema = z.object({
 
 export const storeUpdateSchema = z.object({
   address: z.string().trim().min(5, "Dirección requerida").max(500),
-  phone: z.string().trim().min(9, "Teléfono requerido").max(30),
+  phone: mxPhoneSchema,
   openingHours: z.string().trim().min(3, "Horario requerido").max(300),
   deliveryZone: nullableText(500),
   deliveryFee: z.number().finite().min(0).max(100000).nullish(),

@@ -18,17 +18,21 @@ import {
 import { TrendingUp, ShoppingBag, Banknote, Receipt } from "lucide-react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { formatPrice } from "@/lib/utils"
+import Link from "next/link"
 
 type DayData = { date: string; revenue: number; orders: number }
 type StatusData = { status: string; label: string; count: number }
 type ProductData = { name: string; revenue: number }
 type Summary = { totalRevenue: number; totalOrders: number; avgTicket: number; thisMonthRevenue: number }
+type Comparison = { revenueChangePercent: number | null; ordersChangePercent: number | null }
 
 type Props = {
+  storeSlug: string
   revenueByDay: DayData[]
   ordersByStatus: StatusData[]
   topProducts: ProductData[]
   summary: Summary
+  comparison: Comparison
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -49,7 +53,13 @@ function fmt(n: number) {
   return formatPrice(n)
 }
 
-export function MetricsCharts({ revenueByDay, ordersByStatus, topProducts, summary }: Props) {
+function formatComparison(changePercent: number | null) {
+  if (changePercent === null) return "Sin datos para comparar"
+  const rounded = Math.round(changePercent * 10) / 10
+  return `${rounded > 0 ? "+" : ""}${rounded}%`
+}
+
+export function MetricsCharts({ storeSlug, revenueByDay, ordersByStatus, topProducts, summary, comparison }: Props) {
   const summaryCards = [
     {
       label: "Ingresos totales",
@@ -61,13 +71,13 @@ export function MetricsCharts({ revenueByDay, ordersByStatus, topProducts, summa
       label: "Pedidos totales",
       value: summary.totalOrders.toString(),
       icon: ShoppingBag,
-      sub: "sin cancelados ni reembolsos",
+      sub: "solo pedidos pagados",
     },
     {
       label: "Ticket promedio",
       value: fmt(summary.avgTicket),
       icon: Receipt,
-      sub: "por pedido completado",
+      sub: "por pedido pagado",
     },
     {
       label: "Últimos 30 días",
@@ -79,6 +89,24 @@ export function MetricsCharts({ revenueByDay, ordersByStatus, topProducts, summa
 
   // Only show days with label every ~5 days to avoid crowding
   const tickInterval = Math.max(1, Math.floor(revenueByDay.length / 6))
+
+  if (summary.totalOrders === 0) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold">Métricas</h1>
+          <p className="text-sm text-muted-foreground">Resumen de los últimos 30 días</p>
+        </div>
+        <Card>
+          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
+            <ShoppingBag className="h-10 w-10 text-muted-foreground" aria-hidden="true" />
+            <p className="max-w-md text-sm text-muted-foreground">Aún no tienes ventas pagadas. Cuando confirmes tu primer pedido verás aquí tus ingresos.</p>
+            <Link className="inline-flex min-h-11 items-center rounded-md px-4 py-2 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={`/dashboard/${storeSlug}/orders`}>Ver pedidos</Link>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -109,6 +137,15 @@ export function MetricsCharts({ revenueByDay, ordersByStatus, topProducts, summa
           )
         })}
       </div>
+
+      <Card>
+        <CardContent className="flex flex-col gap-2 py-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <span className="font-medium">Últimos 30 días vs. 30 días anteriores</span>
+          <span className="text-muted-foreground">
+            Ingresos: {formatComparison(comparison.revenueChangePercent)} · Pedidos: {formatComparison(comparison.ordersChangePercent)}
+          </span>
+        </CardContent>
+      </Card>
 
       {/* Revenue area chart */}
       <Card>

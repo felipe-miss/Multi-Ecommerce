@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ProductStatusUpdater } from "@/components/dashboard/product-status-updater"
 import { formatPrice } from "@/lib/utils"
 import { getDiscountPercent } from "@/lib/discount"
+import { countByView, filterProducts, getInventoryState, type InventoryView } from "@/lib/product-inventory"
 
 type ProductStatusValue = "DRAFT" | "ACTIVE" | "PAUSED" | "DELETED"
 type BulkAction = "status" | "setPrice" | "adjustPricePercent" | "setStock" | "featured" | "delete"
@@ -37,9 +38,11 @@ const STATUS_LABELS: Record<Exclude<ProductStatusValue, "DELETED">, string> = {
 export function ProductBulkEditor({
   storeSlug,
   products,
+  initialView = "all",
 }: {
   storeSlug: string
   products: ProductRow[]
+  initialView?: InventoryView
 }) {
   const router = useRouter()
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -50,13 +53,20 @@ export function ProductBulkEditor({
   const [stock, setStock] = useState("")
   const [featured, setFeatured] = useState("true")
   const [loading, setLoading] = useState(false)
+  const [query, setQuery] = useState("")
+  const [view, setView] = useState<InventoryView>(initialView)
 
-  const selectedCount = selectedIds.length
+  const counts = useMemo(() => countByView(products), [products])
+  const visibleProducts = useMemo(() => filterProducts(products, { view, query }), [products, query, view])
+  const visibleIds = useMemo(() => new Set(visibleProducts.map((product) => product.id)), [visibleProducts])
+  const visibleSelectedIds = useMemo(() => selectedIds.filter((id) => visibleIds.has(id)), [selectedIds, visibleIds])
+
+  const selectedCount = visibleSelectedIds.length
   const selectedProducts = useMemo(
-    () => products.filter((product) => selectedIds.includes(product.id)),
-    [products, selectedIds]
+    () => visibleProducts.filter((product) => visibleSelectedIds.includes(product.id)),
+    [visibleProducts, visibleSelectedIds]
   )
-  const allSelected = products.length > 0 && selectedCount === products.length
+  const allSelected = visibleProducts.length > 0 && selectedCount === visibleProducts.length
 
   function toggleProduct(productId: string) {
     setSelectedIds((current) =>
@@ -67,16 +77,18 @@ export function ProductBulkEditor({
   }
 
   function toggleAll() {
-    setSelectedIds(allSelected ? [] : products.map((product) => product.id))
+    setSelectedIds((current) => allSelected
+      ? current.filter((id) => !visibleIds.has(id))
+      : [...new Set([...current, ...visibleProducts.map((product) => product.id)])])
   }
 
   function buildPayload() {
-    if (action === "status") return { action, productIds: selectedIds, status }
-    if (action === "setPrice") return { action, productIds: selectedIds, price: Number(price) }
-    if (action === "adjustPricePercent") return { action, productIds: selectedIds, percent: Number(percent) }
-    if (action === "setStock") return { action, productIds: selectedIds, stock: Number(stock) }
-    if (action === "featured") return { action, productIds: selectedIds, featured: featured === "true" }
-    return { action, productIds: selectedIds }
+    if (action === "status") return { action, productIds: visibleSelectedIds, status }
+    if (action === "setPrice") return { action, productIds: visibleSelectedIds, price: Number(price) }
+    if (action === "adjustPricePercent") return { action, productIds: visibleSelectedIds, percent: Number(percent) }
+    if (action === "setStock") return { action, productIds: visibleSelectedIds, stock: Number(stock) }
+    if (action === "featured") return { action, productIds: visibleSelectedIds, featured: featured === "true" }
+    return { action, productIds: visibleSelectedIds }
   }
 
   function validateAction() {
@@ -122,10 +134,29 @@ export function ProductBulkEditor({
 
   return (
     <div className="space-y-3">
+      <div className="space-y-3">
+        <div>
+          <label htmlFor="product-search" className="mb-1 block text-sm font-medium">Buscar por nombre o SKU</label>
+          <Input id="product-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por nombre o SKU" className="max-w-md" />
+        </div>
+        <div className="flex flex-wrap gap-2" aria-label="Filtrar productos">
+          {([
+            ["all", "Todos"],
+            ["active", "Activos"],
+            ["draft", "Borradores y pausados"],
+            ["low", "Poco stock"],
+            ["out", "Agotados"],
+          ] as const).map(([value, label]) => counts[value] > 0 || view === value || value === "all" ? (
+            <Button key={value} type="button" variant={view === value ? "default" : "outline"} className="min-h-11" onClick={() => setView(value)} aria-pressed={view === value}>
+              {label} ({counts[value]})
+            </Button>
+          ) : null)}
+        </div>
+      </div>
       <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-muted/20 p-3">
         <div className="min-w-[150px]">
           <p className="text-xs font-medium text-muted-foreground">Seleccionados</p>
-          <p className="text-sm font-semibold">{selectedCount} de {products.length}</p>
+          <p className="text-sm font-semibold">{selectedCount} de {visibleProducts.length}</p>
         </div>
         <div className="w-48">
           <p className="mb-1 text-xs font-medium text-muted-foreground">Accion masiva</p>
@@ -221,13 +252,13 @@ export function ProductBulkEditor({
               <th className="text-left px-4 py-3 font-medium">Producto</th>
               <th className="text-left px-4 py-3 font-medium hidden md:table-cell">Categoria</th>
               <th className="text-right px-4 py-3 font-medium">Precio</th>
-              <th className="text-right px-4 py-3 font-medium hidden sm:table-cell">Stock</th>
+              <th className="text-right px-4 py-3 font-medium">Stock</th>
               <th className="text-center px-4 py-3 font-medium">Estado</th>
               <th className="px-4 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y">
-            {products.map((product) => {
+            {visibleProducts.map((product) => {
               const selected = selectedIds.includes(product.id)
               const discount = getDiscountPercent(product.price, product.comparePrice)
               return (
@@ -261,10 +292,14 @@ export function ProductBulkEditor({
                       </p>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right hidden sm:table-cell">
-                    <span className={product.manageStock && product.stock === 0 ? "text-destructive font-medium" : ""}>
-                      {product.manageStock ? product.stock : "Libre"}
-                    </span>
+                  <td className="px-4 py-3 text-right">
+                    {(() => {
+                      const inventory = getInventoryState(product)
+                      if (inventory === "untracked") return <span className="text-xs text-muted-foreground">Sin control</span>
+                      if (inventory === "out") return <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">Agotado</span>
+                      if (inventory === "low") return <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">Quedan {product.stock}</span>
+                      return <span>{product.stock}</span>
+                    })()}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <ProductStatusUpdater
@@ -287,6 +322,14 @@ export function ProductBulkEditor({
           </tbody>
         </table>
       </div>
+      {visibleProducts.length === 0 && (
+        <div className="rounded-xl border px-4 py-8 text-center text-sm text-muted-foreground">
+          <p>Ningún producto coincide.</p>
+          <Button type="button" variant="link" className="mt-2 min-h-11" onClick={() => { setQuery(""); setView("all") }}>
+            Quitar filtros
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { plural } from "@/lib/plural"
-import { StoreFulfillmentInfo } from "@/components/public/store-fulfillment"
+import { StoreContactCard } from "@/components/stores/store-contact-card"
 import { notFound } from "next/navigation"
 import Image from "next/image"
 import Link from "next/link"
@@ -212,6 +212,7 @@ export default async function StorePage({
                   
                   {/* Actions */}
                   <div className="flex items-center gap-2">
+                    <a href="#contacto" className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Contacto</a>
                     <ShareStoreButton />
                   </div>
                 </div>
@@ -224,7 +225,6 @@ export default async function StorePage({
           </div>
         </div>
 
-        <div className="mb-8 grid gap-4 md:grid-cols-2"><StoreFulfillmentInfo store={store} pickup /><StoreFulfillmentInfo store={store} /></div>
         {/* Category filter */}
         {categories.length > 1 && (
           <div className="mb-8">
@@ -343,6 +343,9 @@ export default async function StorePage({
             )}
           </>
         )}
+        <div className="mt-8 pb-8">
+          <StoreContactCard store={store} />
+        </div>
       </div>
     </div>
   )

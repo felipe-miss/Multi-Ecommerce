@@ -8,6 +8,8 @@ import { checkProductLimit, getEffectivePlan } from "@/lib/plan-limits"
 import { Button } from "@/components/ui/button"
 import { ProductImportButton } from "@/components/dashboard/product-import-button"
 import { ProductBulkEditor } from "@/components/dashboard/product-bulk-editor"
+import { countByView, type InventoryView } from "@/lib/product-inventory"
+import { plural } from "@/lib/plural"
 
 function NewProductButton({
   storeSlug,
@@ -45,10 +47,14 @@ function NewProductButton({
 
 export default async function StoreProductsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ storeSlug: string }>
+  searchParams: Promise<{ view?: string | string[] }>
 }) {
   const { storeSlug } = await params
+  const requestedView = (await searchParams).view
+  const initialView: InventoryView = requestedView === "active" || requestedView === "draft" || requestedView === "low" || requestedView === "out" ? requestedView : "all"
   const session = await auth()
   if (!session?.user) redirect("/login")
 
@@ -68,13 +74,14 @@ export default async function StoreProductsPage({
     checkProductLimit(store.id),
   ])
   const productLimitReached = !productLimit.ok
+  const inventoryCounts = countByView(products)
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap md:flex-nowrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Productos</h1>
-          <p className="text-sm text-muted-foreground">{products.length} productos en total</p>
+          <p className="text-sm text-muted-foreground">{plural(products.length, "producto", "productos")} en total</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <ProductImportButton storeSlug={storeSlug} disabled={productLimitReached} />
@@ -92,6 +99,17 @@ export default async function StoreProductsPage({
       {productLimitReached && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Limite de productos alcanzado ({productLimit.count}/{productLimit.max}). Actualiza tu plan o elimina productos para agregar mas.
+        </div>
+      )}
+
+      {(inventoryCounts.out > 0 || inventoryCounts.low > 0) && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {inventoryCounts.out > 0 && plural(inventoryCounts.out, "producto agotado", "productos agotados")}
+          {inventoryCounts.out > 0 && inventoryCounts.low > 0 && " y "}
+          {inventoryCounts.low > 0 && plural(inventoryCounts.low, "producto con poco stock", "productos con poco stock")}.
+          <Link className="ml-2 font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={`?view=${inventoryCounts.out > 0 ? "out" : "low"}`}>
+            Ver {inventoryCounts.out > 0 ? "agotados" : "poco stock"}
+          </Link>
         </div>
       )}
 
@@ -129,6 +147,8 @@ export default async function StoreProductsPage({
             featured: product.featured,
             category: { name: product.category.name },
           }))}
+          key={initialView}
+          initialView={initialView}
         />
       )}
     </div>

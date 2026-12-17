@@ -17,11 +17,16 @@ import { ToggleStatusButton } from "@/components/admin/action-buttons"
 import { buildTransferReference, TRANSFER_REFERENCE_LIMIT } from "@/lib/transfer-details"
 import { StoreVerificationCard } from "@/components/dashboard/store-verification-card"
 import { StripeStoreSettings } from "@/components/dashboard/stripe-store-settings"
+import { buildWhatsAppUrl, normalizeMxPhone } from "@/lib/phone"
 
 const schema = z
   .object({
   address: z.string().trim().min(5, "Dirección requerida").max(500),
-  phone: z.string().trim().min(9, "Teléfono requerido").max(30),
+  phone: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((value) => normalizeMxPhone(value) !== null, "Escribe un celular de 10 dígitos, por ejemplo 55 1234 5678"),
   openingHours: z.string().trim().min(3, "Horario requerido").max(300),
     deliveryZone: z.string().max(500).optional(),
     deliveryFee: z.number().finite().min(0).max(100000).nullable().optional(),
@@ -130,11 +135,13 @@ export function StoreSettingsForm({
   })
 
   const primaryColor = useWatch({ control, name: "primaryColor" })
+  const phone = useWatch({ control, name: "phone" })
   const isActive = useWatch({ control, name: "isActive" })
   const transferEnabled = useWatch({ control, name: "transferEnabled" })
   const transferReferencePrefix = useWatch({ control, name: "transferReferencePrefix" })
   const transferReferenceExtra = useWatch({ control, name: "transferReferenceExtra" })
   const transferReference = buildTransferReference(transferReferencePrefix, transferReferenceExtra)
+  const whatsappUrl = buildWhatsAppUrl(phone)
 
   async function onSubmit(data: FormData) {
     setLoading(true)
@@ -243,9 +250,16 @@ export function StoreSettingsForm({
               <CardTitle className="text-base">Información general</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {([['address', 'Dirección de la tienda'], ['phone', 'Teléfono de contacto'], ['openingHours', 'Horario de atención']] as const).map(([field, label]) => (
+              {([['address', 'Dirección de la tienda'], ['openingHours', 'Horario de atención']] as const).map(([field, label]) => (
                 <div key={field} className="space-y-1"><Label htmlFor={field}>{label}</Label><Input id={field} {...register(field)} required />{errors[field] && <p className="text-sm text-destructive">{errors[field]?.message}</p>}</div>
               ))}
+              <div className="space-y-1">
+                <Label htmlFor="phone">Teléfono de contacto</Label>
+                <Input id="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="55 1234 5678" {...register("phone")} required />
+                <p className="text-sm text-muted-foreground">Tus clientes te escribirán a este número por WhatsApp desde cada producto.</p>
+                {errors.phone && <p className="text-sm text-destructive">{errors.phone.message}</p>}
+                {whatsappUrl && <a className="inline-flex h-11 items-center text-sm font-medium text-primary underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href={whatsappUrl} target="_blank" rel="noopener noreferrer">Probar en WhatsApp</a>}
+              </div>
 
               <Label htmlFor="deliveryZone">Zona de entrega local</Label><Input id="deliveryZone" {...register("deliveryZone")} placeholder="Colonias o localidades atendidas" />
               {([['deliveryFee', 'Costo de envío (MXN)', 0, 100000], ['latitude', 'Latitud de la tienda', -90, 90], ['longitude', 'Longitud de la tienda', -180, 180]] as const).map(([field, label, min, max]) => (
