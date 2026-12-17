@@ -6,6 +6,7 @@ import { useForm, useWatch } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { z } from "zod"
 import { normalizeMxPhone } from "@/lib/phone"
+import { getSlugProblem, toStoreSlug } from "@/lib/store-slug"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -28,35 +29,51 @@ const schema = z.object({
 })
 type FormData = z.infer<typeof schema>
 
-function toSlug(value: string) {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .slice(0, 40)
-}
-
 export function OnboardingForm({ planId }: { planId: string | null }) {
   const router = useRouter()
   const [loading, setLoading] = useState(false)
+  const [slugStatus, setSlugStatus] = useState<{ state: "idle" | "checking" | "available" | "unavailable" | "error"; reason?: string; suggestions?: string[]; slug?: string }>({ state: "idle" })
 
   useEffect(() => {
     if (!planId) router.replace("/plans")
   }, [planId, router])
 
-  const { register, handleSubmit, setValue, control, formState: { errors } } = useForm<FormData>({
+  const { register, handleSubmit, setValue, setError, clearErrors, control, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
   })
 
   const slug = useWatch({ control, name: "slug" }) ?? ""
+  const slugRegistration = register("slug")
+  const slugProblem = slug ? getSlugProblem(slug) : null
+
+  useEffect(() => {
+    if (!slug || slugProblem) return
+    const controller = new AbortController()
+    const timeout = window.setTimeout(async () => {
+      setSlugStatus({ state: "checking", slug })
+      try {
+        const response = await fetch(`/api/stores/slug-availability?slug=${encodeURIComponent(slug)}`, { signal: controller.signal })
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload.message ?? "No se pudo comprobar el enlace")
+        setSlugStatus({ state: payload.available ? "available" : "unavailable", reason: payload.reason, suggestions: payload.suggestions, slug })
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return
+        setSlugStatus({ state: "error", slug })
+      }
+    }, 400)
+    return () => {
+      window.clearTimeout(timeout)
+      controller.abort()
+    }
+  }, [slug, slugProblem])
+
+  const currentSlugStatus = !slug || slugProblem
+    ? { state: slugProblem ? "unavailable" as const : "idle" as const, reason: slugProblem ?? undefined }
+    : slugStatus.slug === slug ? slugStatus : { state: "checking" as const }
 
   function handleNameChange(e: React.ChangeEvent<HTMLInputElement>) {
     setValue("name", e.target.value)
-    setValue("slug", toSlug(e.target.value), { shouldValidate: true })
+    setValue("slug", toStoreSlug(e.target.value), { shouldValidate: true })
   }
 
   async function onSubmit(data: FormData) {
@@ -74,6 +91,7 @@ export function OnboardingForm({ planId }: { planId: string | null }) {
 
     if (!res.ok) {
       const err = await res.json()
+      if (res.status === 409) setError("slug", { type: "server", message: err.message ?? "Ese enlace ya está en uso." })
       toast.error(err.message ?? "Error al crear la tienda")
       setLoading(false)
       return
@@ -118,8 +136,8 @@ export function OnboardingForm({ planId }: { planId: string | null }) {
           <CardContent>
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="space-y-1">
-                <Label>Nombre de la tienda</Label>
-                <Input
+                <Label htmlFor="store-name">Nombre de la tienda</Label>
+                <Input id="store-name"
                   placeholder="Ej: Artesanías Rosario"
                   {...register("name")}
                   onChange={handleNameChange}
@@ -128,30 +146,46 @@ export function OnboardingForm({ planId }: { planId: string | null }) {
               </div>
 
               <div className="space-y-1">
-                <Label>URL de tu tienda</Label>
+                <Label htmlFor="store-slug">URL de tu tienda</Label>
                 <div className="flex items-center gap-0">
                   <span className="flex items-center px-3 h-9 text-sm text-muted-foreground bg-muted border border-r-0 rounded-l-md border-input">
                     /
                   </span>
-                  <Input
+                  <Input id="store-slug"
                     className="rounded-l-none"
                     placeholder="artesanias-rosario"
-                    {...register("slug")}
+                    {...slugRegistration}
+                    onChange={(event) => {
+                      void slugRegistration.onChange(event)
+                      clearErrors("slug")
+                      setValue("slug", event.target.value.toLowerCase().replace(/\s+/g, "-"), { shouldValidate: true })
+                    }}
                   />
                 </div>
-                {slug && !errors.slug && (
+                {slug && !errors.slug && (currentSlugStatus.state === "checking" || currentSlugStatus.state === "error") && (
                   <p className="text-xs text-muted-foreground">
                     Tu tienda quedará en: <span className="font-medium text-foreground">/{slug}</span>
                   </p>
                 )}
                 {errors.slug && <p className="text-xs text-destructive">{errors.slug.message}</p>}
+                {!errors.slug && currentSlugStatus.state === "checking" && <p className="text-xs text-muted-foreground" aria-live="polite">Comprobando…</p>}
+                {!errors.slug && currentSlugStatus.state === "available" && <p className="text-xs text-green-700" aria-live="polite">Disponible: shop.aionsite.com.mx/{slug}</p>}
+                {!errors.slug && currentSlugStatus.state === "unavailable" && (
+                  <div className="space-y-2" aria-live="polite">
+                    <p className="text-xs text-destructive">{currentSlugStatus.reason ?? "Ya está en uso."}</p>
+                    {currentSlugStatus.suggestions && currentSlugStatus.suggestions.length > 0 && <div className="flex flex-wrap gap-2">
+                      {currentSlugStatus.suggestions.map((suggestion) => <button key={suggestion} type="button" className="min-h-11 rounded-md border px-3 text-sm underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setValue("slug", suggestion, { shouldValidate: true })}>{suggestion}</button>)}
+                    </div>}
+                  </div>
+                )}
+                {!errors.slug && currentSlugStatus.state === "error" && <p className="text-xs text-muted-foreground" aria-live="polite">No pudimos comprobarlo. Puedes continuar y lo validaremos al crear la tienda.</p>}
               </div>
 
               <div className="space-y-1">
-                <Label>
+                <Label htmlFor="store-description">
                   Descripción <span className="text-muted-foreground font-normal">(opcional)</span>
                 </Label>
-                <Textarea
+                <Textarea id="store-description"
                   placeholder="¿Qué vendes? ¿A quién le vendes?"
                   rows={3}
                   className="resize-none"
@@ -164,7 +198,7 @@ export function OnboardingForm({ planId }: { planId: string | null }) {
               {([['address', 'Dirección de la tienda'], ['phone', 'Teléfono de contacto'], ['openingHours', 'Horario de atención']] as const).map(([field, label]) => (
                 <div key={field} className="space-y-1"><Label htmlFor={field}>{label}</Label><Input id={field} {...register(field)} required />{errors[field] && <p className="text-sm text-destructive">{errors[field]?.message}</p>}</div>
               ))}
-              <Button type="submit" className="w-full" size="lg" disabled={loading}>
+              <Button type="submit" className="w-full" size="lg" disabled={loading || currentSlugStatus.state === "unavailable"}>
                 {loading
                   ? "Creando tienda y abriendo pago..."
                   : "Crear tienda y adquirir plan"}

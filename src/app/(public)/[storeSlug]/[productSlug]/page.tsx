@@ -22,6 +22,7 @@ import { getDiscountPercent } from "@/lib/discount"
 import { isLocalDeliveryConfigured } from "@/lib/delivery"
 import { buildProductInquiryUrl } from "@/lib/product-inquiry"
 import { ProductCard } from "@/components/products/product-card"
+import { summarizeRatings } from "@/lib/review-summary"
 
 const getProduct = cache(async (storeSlug: string, productSlug: string) => {
   return db.product.findFirst({
@@ -109,12 +110,19 @@ export default async function StoreProductPage({
   const product = await getProduct(storeSlug, productSlug)
   if (!product) notFound()
 
-  const [ratingAggregate, deliveredPurchase] = await Promise.all([
+  const [ratingAggregate, ratingGroups, deliveredPurchase, ownReview] = await Promise.all([
     db.review.aggregate({ where: { productId: product.id }, _avg: { rating: true } }),
+    db.review.groupBy({ where: { productId: product.id }, by: ["rating"], _count: { _all: true } }),
     session?.user.id
       ? db.orderItem.findFirst({
           where: { productId: product.id, order: { customerId: session.user.id, status: "DELIVERED", deletedAt: null } },
           select: { id: true },
+        })
+      : null,
+    session?.user.id
+      ? db.review.findUnique({
+          where: { userId_productId: { userId: session.user.id, productId: product.id } },
+          select: { rating: true, comment: true },
         })
       : null,
   ])
@@ -156,6 +164,7 @@ export default async function StoreProductPage({
     }),
   ])
   const relatedProducts = [...relatedByCategory, ...relatedOther].slice(0, 4)
+  const ratingSummary = summarizeRatings(ratingGroups.flatMap(({ rating, _count }) => Array(_count._all).fill(rating)))
   const avgRating = ratingAggregate._avg.rating ?? 0
   const discount = getDiscountPercent(product.price, product.comparePrice)
   const stockLabel = product.manageStock
@@ -320,7 +329,7 @@ export default async function StoreProductPage({
 
             {session?.user && deliveredPurchase ? (
               <div className="rounded-3xl border border-border/60 bg-card p-5">
-                <ReviewForm productId={product.id} />
+                <ReviewForm productId={product.id} initialRating={ownReview?.rating} initialComment={ownReview?.comment} />
               </div>
             ) : session?.user ? (
               <div className="rounded-3xl border border-border/60 bg-card p-5 text-sm text-muted-foreground">
@@ -336,11 +345,27 @@ export default async function StoreProductPage({
 
         </ProductSelectionProvider>
         <div className="mt-10">
-          {product.reviews.length > 0 && (
+          {ratingSummary.total > 0 && (
             <div className="space-y-5">
               <div className="flex items-center justify-between gap-4">
                 <h2 className="editorial-title text-3xl md:text-4xl">Reseñas</h2>
-                <span className="text-sm text-muted-foreground">{plural(product._count.reviews, "opinión", "opiniones")}</span>
+                <span className="text-sm text-muted-foreground">{plural(ratingSummary.total, "opinión", "opiniones")}</span>
+              </div>
+              <div className="rounded-3xl border border-border/60 bg-background p-5 shadow-sm">
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span className="text-3xl font-semibold">{ratingSummary.average.toFixed(1)}</span>
+                  <span className="text-sm text-muted-foreground">de 5 · {plural(ratingSummary.total, "reseña", "reseñas")}</span>
+                </div>
+                <div className="mt-4 space-y-2">
+                  {[5, 4, 3, 2, 1].map((rating) => (
+                    <div key={rating} className="grid grid-cols-[auto_1fr] items-center gap-2 text-sm">
+                      <span>{rating === 1 ? "1 estrella" : `${rating} estrellas`}: {ratingSummary.counts[rating as 1 | 2 | 3 | 4 | 5]}</span>
+                      <div className="h-2 rounded-full bg-muted" aria-hidden="true">
+                        <div className="h-2 rounded-full bg-amber-400" style={{ width: `${ratingSummary.total ? (ratingSummary.counts[rating as 1 | 2 | 3 | 4 | 5] / ratingSummary.total) * 100 : 0}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 {product.reviews.map((review) => (

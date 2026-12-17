@@ -1,6 +1,6 @@
 "use client"
 
-import { useSyncExternalStore } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { Heart, Trash2, Search } from "lucide-react"
@@ -10,11 +10,48 @@ import { formatPrice } from "@/lib/utils"
 import { getDiscountPercent } from "@/lib/discount"
 import { removeFavorite, readFavoritesFromStorage, subscribeToFavorites, type FavoriteProduct } from "@/lib/favorites"
 import { DEFAULT_PRODUCT_IMAGE } from "@/lib/placeholders"
+import { plural } from "@/lib/plural"
+import { mergeFavorites, type LiveFavoriteProduct, type RefreshedFavorite } from "@/lib/favorites-refresh"
 
 const EMPTY_FAVORITES: readonly FavoriteProduct[] = []
 
 export function FavoritesPage() {
   const favorites = useSyncExternalStore(subscribeToFavorites, readFavoritesFromStorage, () => EMPTY_FAVORITES)
+  const [refreshedFavorites, setRefreshedFavorites] = useState<RefreshedFavorite[] | null>(null)
+  const [refreshedIds, setRefreshedIds] = useState<string | null>(null)
+  const [failedIds, setFailedIds] = useState<string | null>(null)
+  const favoriteIds = useMemo(() => favorites.map((favorite) => favorite.id).join(","), [favorites])
+
+  useEffect(() => {
+    if (!favoriteIds) {
+      return
+    }
+
+    let cancelled = false
+    fetch(`/api/products/lookup?ids=${encodeURIComponent(favoriteIds)}`)
+      .then((response) => {
+        if (!response.ok) throw new Error("No se pudieron actualizar los favoritos")
+        return response.json() as Promise<{ products: LiveFavoriteProduct[] }>
+      })
+      .then(({ products }) => {
+        if (!cancelled) {
+          setRefreshedFavorites(mergeFavorites(favorites, products))
+          setRefreshedIds(favoriteIds)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setFailedIds(favoriteIds)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [favoriteIds, favorites])
+
+  const visibleFavorites = refreshedIds === favoriteIds && refreshedFavorites
+    ? refreshedFavorites
+    : favorites.map((favorite) => ({ ...favorite, availability: "available" as const, priceDrop: null }))
+  const refreshFailed = failedIds === favoriteIds
 
   function handleRemove(productId: string) {
     removeFavorite(productId)
@@ -28,9 +65,11 @@ export function FavoritesPage() {
           <p className="text-sm text-muted-foreground">Productos guardados con el corazón.</p>
         </div>
         <Badge variant="secondary" className="rounded-full px-3 py-1">
-          {favorites.length} guardados
+          {plural(favorites.length, "guardado", "guardados")}
         </Badge>
       </div>
+
+      {refreshFailed ? <p className="mb-4 text-sm text-muted-foreground" role="status">No pudimos actualizar precios.</p> : null}
 
       {favorites.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border/60 bg-muted/20 px-6 py-16 text-center">
@@ -48,27 +87,26 @@ export function FavoritesPage() {
         </div>
       ) : (
         <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-          {favorites.map((product) => {
+          {visibleFavorites.map((product) => {
             const discount = getDiscountPercent(product.price, product.comparePrice)
+            const unavailable = product.availability === "unavailable"
+            const canLink = Boolean(product.storeSlug) && !unavailable
+            const productHref = product.storeSlug ? `/${product.storeSlug}/${product.slug}` : null
+            const productContent = (
+              <div className="relative aspect-[4/3] bg-muted">
+                <Image src={product.image || DEFAULT_PRODUCT_IMAGE} alt={product.name} fill className="object-cover" />
+              </div>
+            )
             return (
             <div key={product.id} className="overflow-hidden rounded-2xl border border-border/60 bg-card">
-              <Link href={product.storeSlug ? `/${product.storeSlug}/${product.slug}` : `/products/${product.slug}`} className="block">
-                <div className="relative aspect-[4/3] bg-muted">
-                  <Image
-                    src={product.image || DEFAULT_PRODUCT_IMAGE}
-                    alt={product.name}
-                    fill
-                    className="object-cover"
-                  />
-                </div>
-              </Link>
+              {canLink && productHref ? <Link href={productHref} className="block">{productContent}</Link> : productContent}
               <div className="space-y-3 p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs text-muted-foreground truncate">{product.storeName}</p>
-                    <Link href={product.storeSlug ? `/${product.storeSlug}/${product.slug}` : `/products/${product.slug}`} className="block">
+                    {!canLink || !productHref ? <h2 className="font-semibold leading-snug line-clamp-2">{product.name}</h2> : <Link href={productHref} className="block">
                       <h2 className="font-semibold leading-snug line-clamp-2">{product.name}</h2>
-                    </Link>
+                    </Link>}
                   </div>
                   <Button
                     variant="ghost"
@@ -88,13 +126,17 @@ export function FavoritesPage() {
                   ) : null}
                 </div>
 
-                <div className="flex gap-2">
+                {product.availability === "out" ? <Badge variant="destructive">Agotado</Badge> : null}
+                {unavailable ? <Badge variant="secondary">Ya no disponible</Badge> : null}
+                {product.priceDrop !== null ? <Badge variant="success">Bajó {formatPrice(product.priceDrop)}</Badge> : null}
+
+                {canLink && productHref ? <div className="flex gap-2">
                   <Button asChild className="rounded-full">
-                    <Link href={product.storeSlug ? `/${product.storeSlug}/${product.slug}` : `/products/${product.slug}`}>
+                    <Link href={productHref}>
                       Ver producto
                     </Link>
                   </Button>
-                </div>
+                </div> : null}
               </div>
             </div>
             )

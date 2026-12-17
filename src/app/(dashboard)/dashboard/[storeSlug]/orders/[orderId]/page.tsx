@@ -18,14 +18,10 @@ import { PAYMENT_METHOD_LABELS } from "@/lib/payment-methods"
 import { buildTransferReference } from "@/lib/transfer-details"
 import { formatVariantSelection } from "@/lib/product-variants"
 import { DELIVERY_STATUS_LABELS, formatDeliveryMethodLabel, buildGoogleMapsSearchUrl } from "@/lib/delivery"
-
-type CustomerInfo = {
-  name?: string
-  address?: string
-  city?: string
-  phone?: string
-  [key: string]: unknown
-}
+import { getOrderContact, getSellerNextStep, buildSellerWhatsAppUrl } from "@/lib/seller-orders"
+import { buildPackingList } from "@/lib/seller-order-detail"
+import { formatMxPhone, normalizeMxPhone } from "@/lib/phone"
+import { PrintOrderButton } from "@/components/dashboard/print-order-button"
 
 export default async function OrderDetailPage({
   params,
@@ -77,6 +73,7 @@ export default async function OrderDetailPage({
       },
       store: {
         select: {
+          name: true,
           transferAccountName: true,
           transferAccountNumber: true,
           transferBank: true,
@@ -89,7 +86,24 @@ export default async function OrderDetailPage({
 
   if (!order) notFound()
 
-  const customerInfo = order.customerInfo as CustomerInfo
+  const contact = getOrderContact({
+    customer: order.customer,
+    customerEmail: order.customerEmail,
+    customerInfo: order.customerInfo,
+  })
+  const rawCity = (order.customerInfo as { city?: unknown } | null)?.city
+  const customerCity = typeof rawCity === "string" && rawCity.trim() ? rawCity.trim() : null
+  const normalizedPhone = normalizeMxPhone(contact.phone)
+  const whatsappUrl = normalizedPhone
+    ? buildSellerWhatsAppUrl(normalizedPhone, order.id.slice(-8).toUpperCase(), order.store.name)
+    : null
+  const nextStep = getSellerNextStep(order.status, order.paymentMethod, order.delivery?.method)
+  const packingList = buildPackingList(order.items.map((item) => ({
+    productName: item.product.name,
+    quantity: item.quantity,
+    productSnapshot: item.productSnapshot,
+  })))
+  const orderCode = order.id.slice(-8).toUpperCase()
   const mapsUrl = order.delivery
     ? buildGoogleMapsSearchUrl({
         formattedAddress: order.delivery.formattedAddress,
@@ -100,6 +114,7 @@ export default async function OrderDetailPage({
 
   return (
     <div className="space-y-6">
+      <div className="print:hidden">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3">
           <Link
@@ -110,7 +125,7 @@ export default async function OrderDetailPage({
             Pedidos
           </Link>
           <div>
-            <h1 className="text-xl font-bold font-mono">#{order.id.slice(-8).toUpperCase()}</h1>
+            <h1 className="text-xl font-bold font-mono">#{orderCode}</h1>
             <p className="text-xs text-muted-foreground">
               {new Date(order.createdAt).toLocaleString("es-MX", {
                 day: "2-digit",
@@ -128,7 +143,17 @@ export default async function OrderDetailPage({
           orderId={order.id}
           currentStatus={order.status}
         />
+        <PrintOrderButton />
       </div>
+
+      {nextStep && (
+        <Card className="mt-6 border-primary/30 bg-primary/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Siguiente paso</CardTitle>
+          </CardHeader>
+          <CardContent className="text-sm">{nextStep}</CardContent>
+        </Card>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Items */}
@@ -305,31 +330,58 @@ export default async function OrderDetailPage({
             <CardHeader>
               <CardTitle className="text-base">Cliente</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-1 text-sm">
-              <p className="font-medium">{order.customer?.name ?? customerInfo.name ?? "—"}</p>
-              <p className="text-muted-foreground">{order.customer?.email ?? order.customerEmail}</p>
-              {(order.customer?.phone ?? customerInfo.phone) && (
-                <p className="text-muted-foreground">{order.customer?.phone ?? customerInfo.phone}</p>
+            <CardContent className="space-y-2 text-sm">
+              <p className="font-medium">{contact.name ?? "Sin nombre"}</p>
+              {customerCity && <p className="text-muted-foreground">{customerCity}</p>}
+              {normalizedPhone && (
+                <a className="block text-muted-foreground underline underline-offset-2" href={`tel:${normalizedPhone}`}>
+                  {formatMxPhone(normalizedPhone)}
+                </a>
+              )}
+              {contact.email && (
+                <a className="block break-words text-muted-foreground underline underline-offset-2" href={`mailto:${contact.email}`}>
+                  {contact.email}
+                </a>
+              )}
+              {whatsappUrl && (
+                <Button asChild variant="outline" size="sm" className="min-h-11 w-full">
+                  <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">Escribir por WhatsApp</a>
+                </Button>
               )}
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Información del cliente</CardTitle>
-            </CardHeader>
-            <CardContent className="text-sm space-y-0.5">
-              {customerInfo.name && <p className="font-medium">{customerInfo.name}</p>}
-              {customerInfo.address && <p className="text-muted-foreground">{customerInfo.address}</p>}
-              {customerInfo.city && <p className="text-muted-foreground">{customerInfo.city}</p>}
-              {customerInfo.phone && <p className="text-muted-foreground">{customerInfo.phone}</p>}
-              {!customerInfo.name && !customerInfo.address && (
-                <p className="text-muted-foreground italic">Sin información disponible</p>
-              )}
-            </CardContent>
-          </Card>
         </div>
       </div>
+      </div>
+
+      <section className="hidden print:block space-y-5 text-black">
+        <h1 className="text-2xl font-bold">Hoja de pedido #{orderCode}</h1>
+        <p>{new Date(order.createdAt).toLocaleString("es-MX", { dateStyle: "long", timeStyle: "short" })}</p>
+        <div className="space-y-1">
+          <h2 className="font-semibold">Comprador</h2>
+          <p>{contact.name ?? "Sin nombre"}</p>
+          {customerCity && <p>Ciudad: {customerCity}</p>}
+          {normalizedPhone && <p>Teléfono: {formatMxPhone(normalizedPhone)}</p>}
+        </div>
+        <div className="space-y-1">
+          <h2 className="font-semibold">Entrega</h2>
+          <p>{order.delivery ? formatDeliveryMethodLabel(order.delivery.method) : "Sin método registrado"}</p>
+          {order.delivery?.method === "LOCAL_DELIVERY" && order.delivery.formattedAddress && (
+            <p>Dirección: {order.delivery.formattedAddress}</p>
+          )}
+        </div>
+        <div className="space-y-2">
+          <h2 className="font-semibold">Lista de empaque</h2>
+          <ul className="list-disc pl-5">
+            {packingList.map((item) => (
+              <li key={`${item.name}-${item.variant ?? "sin-variante"}`}>
+                {item.quantity} × {item.name}{item.variant ? ` — ${item.variant}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
     </div>
   )
 }

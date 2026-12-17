@@ -10,13 +10,16 @@ import { Star } from "lucide-react"
 
 type Props = {
   productId: string
+  initialRating?: number
+  initialComment?: string | null
 }
 
-export function ReviewForm({ productId }: Props) {
+export function ReviewForm({ productId, initialRating, initialComment }: Props) {
+  const isEditing = initialRating !== undefined
   const router = useRouter()
   const [loading, setLoading] = useState(false)
-  const [rating, setRating] = useState(5)
-  const [comment, setComment] = useState("")
+  const [rating, setRating] = useState(initialRating ?? 5)
+  const [comment, setComment] = useState(initialComment ?? "")
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -34,9 +37,11 @@ export function ReviewForm({ productId }: Props) {
         throw new Error(err.message ?? "Error al guardar la reseña")
       }
 
-      toast.success("Reseña enviada")
-      setComment("")
-      setRating(5)
+      toast.success(isEditing ? "Reseña actualizada" : "Reseña enviada")
+      if (!isEditing) {
+        setComment("")
+        setRating(5)
+      }
       router.refresh()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Error al guardar la reseña")
@@ -48,19 +53,27 @@ export function ReviewForm({ productId }: Props) {
   return (
     <form onSubmit={onSubmit} className="rounded-xl border p-4 space-y-4">
       <div>
-        <Label className="mb-2 block">Tu valoración</Label>
-        <div className="flex gap-1">
+        <Label className="mb-2 block">{isEditing ? "Editar tu reseña" : "Tu valoración"}</Label>
+        <fieldset aria-label="Tu calificación" className="flex gap-1">
           {[1, 2, 3, 4, 5].map((value) => (
-            <button
+            <label
               key={value}
-              type="button"
-              onClick={() => setRating(value)}
-              className="text-yellow-400"
+              className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-md text-yellow-400 transition-colors focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2"
             >
+              <input
+                type="radio"
+                name="rating"
+                value={value}
+                checked={rating === value}
+                onChange={() => setRating(value)}
+                className="sr-only"
+              />
               <Star className={`h-5 w-5 ${value <= rating ? "fill-current" : "text-muted"}`} />
-            </button>
+              <span className="sr-only">{value} de 5 estrellas</span>
+            </label>
           ))}
-        </div>
+        </fieldset>
+        <p className="mt-1 text-sm text-muted-foreground">{rating} de 5 estrellas</p>
       </div>
 
       <div>
@@ -70,12 +83,14 @@ export function ReviewForm({ productId }: Props) {
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder="Cuéntanos tu experiencia con este producto"
+          maxLength={1000}
           rows={4}
         />
+        <p className="mt-1 text-right text-xs text-muted-foreground">{comment.length}/1000 caracteres</p>
       </div>
 
       <Button type="submit" disabled={loading}>
-        {loading ? "Enviando..." : "Publicar reseña"}
+        {loading ? "Guardando..." : isEditing ? "Guardar cambios" : "Publicar reseña"}
       </Button>
     </form>
   )
