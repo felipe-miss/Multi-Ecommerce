@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client"
 import { auth } from "@/lib/auth"
 import { db } from "@/lib/db"
 import { normalizeCouponCode } from "@/lib/store-coupons"
+import { validateCouponWindow } from "@/lib/coupon-status"
 import { z } from "zod"
 
 const createSchema = z.object({
@@ -59,6 +60,8 @@ export async function POST(req: NextRequest, { params }: RouteContext<"/api/stor
   if (parsed.data.type === "PERCENTAGE" && parsed.data.value > 100) {
     return NextResponse.json({ message: "El porcentaje no puede superar 100" }, { status: 422 })
   }
+  const windowError = validateCouponWindow(parsed.data.startsAt ?? null, parsed.data.endsAt ?? null)
+  if (windowError) return NextResponse.json({ message: windowError }, { status: 422 })
 
   try {
     const coupon = await db.storeCoupon.create({

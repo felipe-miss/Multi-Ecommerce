@@ -5,6 +5,7 @@ import { SessionProvider } from "next-auth/react"
 import { ResponsiveSidebarShell, type SidebarItem } from "@/components/layout/responsive-sidebar-shell"
 import { SubscriptionRenewalReminder } from "@/components/dashboard/subscription-renewal-reminder"
 import { PhoneReminderBanner } from "@/components/dashboard/phone-reminder-banner"
+import { normalizeMxPhone } from "@/lib/phone"
 
 const navItems: SidebarItem[] = [
   { href: "", label: "Dashboard", iconKey: "LayoutDashboard", exact: true },
@@ -103,7 +104,7 @@ export default async function DashboardLayout({
         variant="dashboard"
         storageKey={`dashboard-sidebar:${storeSlug}`}
       >
-        <PhoneReminderBanner userId={session.user.id} hasPhone={Boolean(user?.phone?.trim())} />
+        <PhoneReminderBanner userId={session.user.id} hasPhone={normalizeMxPhone(user?.phone) !== null} />
         <div
           style={storeColor ? ({ "--primary": storeColor, "--primary-foreground": "#ffffff" } as React.CSSProperties) : undefined}
           className="min-h-screen"
